@@ -169,6 +169,42 @@ public final class Mesh {
         count++;
     }
 
+    /** Добавить сетку src, преобразовав текущей матрицей (поворот + равномерный масштаб + перенос). */
+    public void appendXf(Mesh src) {
+        ensure(src.count);
+        float sc = (float) Math.sqrt(m[0] * m[0] + m[4] * m[4] + m[8] * m[8]);
+        float inv = sc > 1e-6f ? 1f / sc : 1f;
+        float[] sv = src.v;
+        for (int i = 0; i < src.count; i++) {
+            int so = i * STRIDE, o = count * STRIDE;
+            float x = sv[so], y = sv[so + 1], z = sv[so + 2];
+            v[o] = m[0] * x + m[1] * y + m[2] * z + m[3];
+            v[o + 1] = m[4] * x + m[5] * y + m[6] * z + m[7];
+            v[o + 2] = m[8] * x + m[9] * y + m[10] * z + m[11];
+            v[o + 3] = sv[so + 3];
+            v[o + 4] = sv[so + 4];
+            v[o + 5] = sv[so + 5];
+            v[o + 6] = sv[so + 6];
+            float nx = sv[so + 7], ny = sv[so + 8], nz = sv[so + 9];
+            v[o + 7] = (m[0] * nx + m[1] * ny + m[2] * nz) * inv;
+            v[o + 8] = (m[4] * nx + m[5] * ny + m[6] * nz) * inv;
+            v[o + 9] = (m[8] * nx + m[9] * ny + m[10] * nz) * inv;
+            v[o + 10] = sv[so + 10];
+            v[o + 11] = sv[so + 11];
+            lamp[count] = src.lamp[i];
+            count++;
+        }
+    }
+
+    /** Текущая матрица (для привязки предметов к костям). */
+    public float[] matrix() {
+        return m;
+    }
+
+    public void setMatrix(float[] src) {
+        System.arraycopy(src, 0, m, 0, 12);
+    }
+
     public void append(Mesh o) {
         ensure(o.count);
         System.arraycopy(o.v, 0, v, count * STRIDE, o.count * STRIDE);

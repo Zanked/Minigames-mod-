@@ -33,9 +33,9 @@ void main() {
     vWorld = p;
     vNormal = Normal;
     vColor = Color.rgb;
-    int packed = UV1.x;
-    vMat = packed & 63;
-    vAo = float((packed >> 6) & 255) / 255.0;
+    int pk = UV1.x;
+    vMat = pk & 63;
+    vAo = float((pk >> 6) & 255) / 255.0;
     vLamp = float(UV1.y) / 16000.0;
     vShadow = ShadowMat * vec4(p + Normal * 0.05, 1.0);
     vShadow2 = ShadowMat2 * vec4(p + Normal * 0.03, 1.0);

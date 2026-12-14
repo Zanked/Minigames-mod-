@@ -28,12 +28,21 @@ public final class FpsShaders {
 
     public static ShaderInstance world, shadow, sky, post;
 
+    public static String error;
+
+    /** Шейдер с ошибкой не роняет игру: 3D-режим просто сообщит о проблеме. */
     @SubscribeEvent
-    public static void register(RegisterShadersEvent e) throws IOException {
-        e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_world"), FORMAT), s -> world = s);
-        e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_shadow"), FORMAT), s -> shadow = s);
-        e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_sky"), DefaultVertexFormat.POSITION), s -> sky = s);
-        e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_post"), DefaultVertexFormat.POSITION), s -> post = s);
+    public static void register(RegisterShadersEvent e) {
+        try {
+            e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_world"), FORMAT), s -> world = s);
+            e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_shadow"), FORMAT), s -> shadow = s);
+            e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_sky"), DefaultVertexFormat.POSITION), s -> sky = s);
+            e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_post"), DefaultVertexFormat.POSITION), s -> post = s);
+            error = null;
+        } catch (IOException ex) {
+            error = ex.getMessage();
+            com.mojang.logging.LogUtils.getLogger().error("FPS shaders failed", ex);
+        }
     }
 
     private static ResourceLocation rl(String p) {
