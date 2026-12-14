@@ -109,11 +109,11 @@ public final class MurderCore {
         public static final double GOLD_MAX_SHARE = 0.55;         // одновременно лежит золото не больше чем на 55% точек
         public static final int GOLD_FOR_BOW = 10;
         public static final int DETECTIVE_ARROW_COOLDOWN = 100;   // 5 с
-        public static final int SURVIVOR_ARROW_COOLDOWN = 70;     // заражение: выжившие стреляют чаще
+        public static final int SURVIVOR_ARROW_COOLDOWN = 50;     // заражение: выжившие стреляют чаще
         public static final int SWORD_THROW_COOLDOWN = 100;       // 5 с
         public static final int SWORD_FLIGHT_TICKS = 30;
         public static final int LAST_MINUTE = 60;                 // секунд до конца — компас убийце
-        public static final int INFECTED_RESPAWN = 100;
+        public static final int INFECTED_RESPAWN = 160;
         public static final int EVENT_FIRST = 50 * 20;
         public static final int EVENT_GAP_MIN = 45 * 20;
         public static final int EVENT_GAP_MAX = 75 * 20;

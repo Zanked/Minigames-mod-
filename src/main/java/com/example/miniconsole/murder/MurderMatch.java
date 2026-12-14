@@ -426,7 +426,7 @@ public final class MurderMatch {
                 victim.hasBow = false;
                 victim.arrows = 0;
                 broadcast("§2" + victim.name + " §7заражён! Выживших: §a" + aliveGood());
-                infectedRespawn(victim, 20);
+                infectedRespawn(victim, 60);
                 checkOutcome();
                 return;
             }

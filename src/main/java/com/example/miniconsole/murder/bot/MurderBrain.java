@@ -720,7 +720,19 @@ public final class MurderBrain {
 
     // ============================================================ подбор
 
+    private ItemEntity goldCache;
+    private int goldCacheAge = -100;
+    private double goldCacheRadius;
+
+    /** Ближайшее золото; поиск сущностей не чаще раза в 10 тиков. */
     private ItemEntity nearestGold(double radius) {
+        if (age - goldCacheAge < 10 && goldCacheRadius == radius && (goldCache == null || goldCache.isAlive())) return goldCache;
+        goldCacheAge = age;
+        goldCacheRadius = radius;
+        return goldCache = findGold(radius);
+    }
+
+    private ItemEntity findGold(double radius) {
         ItemEntity best = null;
         double bd = radius;
         for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, bot.getBoundingBox().inflate(radius, 4, radius),
