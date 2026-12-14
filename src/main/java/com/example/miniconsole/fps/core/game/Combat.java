@@ -118,6 +118,7 @@ public final class Combat {
             if (p.zoom == 0) s += 0.06f;
             else s *= 0.4f;
         }
+        if (p.ads) s = s * 0.8f - (wpn.moveSpread * frac * frac) * 0.15f;
         if (p.flashAmount > 0.6f) s += 0.02f;
         return s;
     }
@@ -147,6 +148,14 @@ public final class Combat {
         boolean wall = w.raycast(ox, oy, oz, dx, dy, dz, maxRange, hit, false);
         float wallT = wall ? hit.t : maxRange;
         Player victim = rayPlayers(shooter, ox, oy, oz, dx, dy, dz, wallT, tmpOut);
+        if (depth == 0) {
+            float t = victim != null ? tmpOut[0] : wallT;
+            GameEvent tr = m.event(GameEvent.Type.TRACER, ox, oy, oz, shooter.id);
+            tr.x2 = ox + dx * t;
+            tr.y2 = oy + dy * t;
+            tr.z2 = oz + dz * t;
+            tr.weapon = wpn;
+        }
         if (victim != null) {
             float dist = tmpOut[0] + (depth > 0 ? 0 : 0);
             float hx = ox + dx * dist, hy = oy + dy * dist, hz = oz + dz * dist;

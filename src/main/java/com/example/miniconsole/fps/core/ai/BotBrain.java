@@ -449,7 +449,7 @@ public final class BotBrain {
             route = team.routeFor(index);
             if (p.hasBomb && route == TeamAI.MID_LURK) route = team.target == 'A' ? TeamAI.LONG_A : TeamAI.TUNNELS_B;
             routeIdx = 0;
-            if (route == TeamAI.MID_LURK && radioCooldown <= 0 && rng.nextFloat() < 0.4f) radio(Radio.LURK, "mid", 0.5f);
+            if (route == TeamAI.MID_LURK && radioCooldown <= 0 && rng.nextFloat() < 0.4f) radio(Radio.LURK, zoneTitle("mid"), 0.5f);
         }
         // после сигнала все идут на выбранную точку (маршруты своей стороны)
         if (team.executeNow && route.site != team.target && route != TeamAI.MID_LURK) {
@@ -486,7 +486,7 @@ public final class BotBrain {
         if (isStage && !team.executeNow) {
             staged = d < 4;
             goTo(pt[0], pt[1], false);
-            if (staged && radioCooldown <= 0 && rng.nextFloat() < 0.15f) radio(Radio.WAITING, route.name, 0.4f);
+            if (staged && radioCooldown <= 0 && rng.nextFloat() < 0.15f) radio(Radio.WAITING, zoneTitle(route.name), 0.4f);
             if (staged) {
                 // перед выходом — гранаты по раскидке
                 return;
@@ -1191,5 +1191,11 @@ public final class BotBrain {
     public String debug() {
         return p.name + " " + task + (route != null ? " route=" + route.name + "#" + routeIdx : "") + " hp=" + p.health
                 + " w=" + p.weapon() + String.format(java.util.Locale.ROOT, " @%.0f,%.0f", p.x, p.z) + (target != null ? " -> " + target.name : "");
+    }
+
+    /** Название зоны по ключу маршрута (для фраз по рации). */
+    private String zoneTitle(String key) {
+        for (var z : m.map.zones) if (z.key.equals(key)) return z.name(m.cfg.russian);
+        return key;
     }
 }

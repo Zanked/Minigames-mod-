@@ -270,7 +270,8 @@ public final class Match implements Physics.Events {
             if (p.reloadLeft > 0) return;
         }
         if (w.gun() && in.reload && slot.ammo < w.mag && slot.reserve > 0 && !frozen) startReload(p);
-        // прицел
+        // прицел: оптика у снайперок, у остального — прицеливание (точнее, но медленнее)
+        p.ads = in.aim && w.gun() && w.scope == 0 && p.reloadLeft <= 0 && p.switchLeft <= 0 && !frozen;
         if (in.aimPressed && w.scope > 0 && p.reloadLeft <= 0) {
             p.zoom = p.zoom >= 2 ? 0 : p.zoom + 1;
             event(GameEvent.Type.SWITCH, p.x, p.y, p.z, p.id).a = 2;

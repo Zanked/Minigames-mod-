@@ -19,7 +19,10 @@ public final class BotManager implements Match.Controller {
     public final Throws throwsSolver;
     public final List<BotBrain> brains = new ArrayList<>();
     public final TeamAI blue, red;
-    private final Random rng;
+    final Random rng;
+    /** Сколько строк чата добавлено за матч (для интерфейса). */
+    public int chatTotal;
+    private final List<ChatLine> pending = new ArrayList<>();
     /** Лента рации/чата для интерфейса. */
     public final List<ChatLine> chat = new ArrayList<>();
 
@@ -57,6 +60,16 @@ public final class BotManager implements Match.Controller {
 
     @Override
     public void update(float dt) {
+        for (int i = 0; i < pending.size(); i++) {
+            ChatLine c = pending.get(i);
+            if (c.time() > m.time) continue;
+            pending.remove(i--);
+            Player p = m.byId(c.player());
+            if (p == null) continue;
+            addChat(new ChatLine(m.time, c.player(), p.squad, p.name, c.text(), false));
+            GameEvent ev = m.event(GameEvent.Type.CHAT, p.x, p.y, p.z, p.id);
+            ev.data = c.text();
+        }
         teamTimer -= dt;
         if (teamTimer <= 0) {
             teamTimer = 0.25f;
@@ -127,14 +140,27 @@ public final class BotManager implements Match.Controller {
                     b.hear(e);
                 }
             }
+            case ROUND_END -> {
+                if (e.a >= 0) BotTalk.roundEnd(this, Team.values()[e.a]);
+            }
             default -> { }
         }
     }
 
+    private void addChat(ChatLine c) {
+        chat.add(c);
+        chatTotal++;
+        if (chat.size() > 300) chat.remove(0);
+    }
+
+    /** Реплика бота в чат (с задержкой, как будто печатает). */
+    public void botSay(Player p, String text, float delay) {
+        pending.add(new ChatLine(m.time + delay, p.id, p.squad, p.name, text, false));
+    }
+
     void say(Player p, Radio r, String arg) {
         String text = r.text(m.cfg.russian, arg);
-        chat.add(new ChatLine(m.time, p.id, p.squad, p.name, text, true));
-        if (chat.size() > 60) chat.remove(0);
+        addChat(new ChatLine(m.time, p.id, p.squad, p.name, text, true));
         GameEvent ev = m.event(GameEvent.Type.RADIO, p.x, p.y, p.z, p.id);
         ev.data = text;
     }
@@ -143,6 +169,21 @@ public final class BotManager implements Match.Controller {
     public void humanRadio(Player h, Radio r) {
         say(h, r, r == Radio.ENEMY_SPOTTED || r == Radio.NEED_BACKUP || r == Radio.CLEAR || r == Radio.IN_POSITION || r == Radio.REPORTING
                 ? zoneName(h) : null);
+        boolean ok = applyOrder(h, r);
+        TeamAI t = team(h.squad);
+        if (ok || r.menu == 0 || r.menu == 2) {
+            // ответ живого товарища с задержкой
+            for (BotBrain b : t.bots) {
+                if (!b.p.alive) continue;
+                b.radioCooldown = 0;
+                b.radio(r == Radio.NEGATIVE ? Radio.AFFIRM : Radio.AFFIRM, null, 1f);
+                break;
+            }
+        }
+    }
+
+    /** Применить приказ игрока к ботам его команды. Возвращает true, если это был приказ. */
+    boolean applyOrder(Player h, Radio r) {
         TeamAI t = team(h.squad);
         boolean ok = true;
         switch (r) {
@@ -195,15 +236,7 @@ public final class BotManager implements Match.Controller {
             }
             default -> ok = false;
         }
-        if (ok || r.menu == 0 || r.menu == 2) {
-            // ответ живого товарища с задержкой
-            for (BotBrain b : t.bots) {
-                if (!b.p.alive) continue;
-                b.radioCooldown = 0;
-                b.radio(r == Radio.NEGATIVE ? Radio.AFFIRM : Radio.AFFIRM, null, 1f);
-                break;
-            }
-        }
+        return ok;
     }
 
     private void order(TeamAI t, TeamAI.Order o, Player h) {
@@ -222,11 +255,8 @@ public final class BotManager implements Match.Controller {
 
     /** Сообщение игрока в чат: боты иногда отвечают. */
     public void humanChat(Player h, String text) {
-        chat.add(new ChatLine(m.time, h.id, h.squad, h.name, text, false));
-        String low = text.toLowerCase();
-        if (low.contains("gg") || low.contains("гг")) {
-            for (BotBrain b : brains) if (rng.nextFloat() < 0.4f) b.radio(Radio.GG, null, 1f);
-        }
+        addChat(new ChatLine(m.time, h.id, h.squad, h.name, text, false));
+        BotTalk.respond(this, h, text);
     }
 
     public String debug() {

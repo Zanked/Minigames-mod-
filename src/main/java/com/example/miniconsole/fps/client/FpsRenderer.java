@@ -1,5 +1,6 @@
 package com.example.miniconsole.fps.client;
 
+import com.example.miniconsole.fps.app.Frame;
 import com.example.miniconsole.fps.core.map.MapData;
 import com.example.miniconsole.fps.core.mesh.Mesh;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -27,32 +28,6 @@ import java.util.List;
  * динамическая вокруг камеры каждый кадр), затем пост-обработка (FXAA, виньетка, вспышки) в окно Minecraft.
  */
 public final class FpsRenderer implements AutoCloseable {
-    public static final class Frame {
-        public float x, y, z, yaw, pitch, fov = 80f, vmFov = 58f;
-        public float time;
-        public final Mesh actors = new Mesh();
-        public final Mesh viewmodel = new Mesh();
-        /** Прозрачные частицы/трассеры: x,y,z,r,g,b,a по 7 float на вершину, треугольники. */
-        public float[] fx = new float[7 * 3 * 512];
-        public int fxCount;
-        public float flash, damage, desat;
-        public boolean drawViewmodel = true;
-
-        public void reset() {
-            actors.reset();
-            viewmodel.reset();
-            fxCount = 0;
-            flash = damage = desat = 0;
-        }
-
-        public void fxVertex(float px, float py, float pz, float r, float g, float b, float a) {
-            if ((fxCount + 1) * 7 > fx.length) fx = java.util.Arrays.copyOf(fx, fx.length * 2);
-            int o = fxCount * 7;
-            fx[o] = px; fx[o + 1] = py; fx[o + 2] = pz; fx[o + 3] = r; fx[o + 4] = g; fx[o + 5] = b; fx[o + 6] = a;
-            fxCount++;
-        }
-    }
-
     private final MapData map;
     private final List<GpuMesh> chunks = new ArrayList<>();
     private final List<float[]> bounds = new ArrayList<>();
@@ -185,7 +160,6 @@ public final class FpsRenderer implements AutoCloseable {
             shadowDyn.clear(Minecraft.ON_OSX);
             shadowDyn.bindWrite(true);
             actors.draw(dynView, dynProj, sh);
-            viewmodel.draw(dynView, dynProj, sh);
             RenderSystem.disablePolygonOffset();
         }
 
@@ -246,29 +220,9 @@ public final class FpsRenderer implements AutoCloseable {
         }
         actors.draw(view, proj, ws);
 
-        // прозрачные эффекты
-        if (f.fxCount >= 3) {
-            int n = f.fxCount - f.fxCount % 3;
-            BufferBuilder bb = new BufferBuilder(fxScratch, VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
-            for (int i = 0; i < n; i++) {
-                int o = i * 7;
-                bb.addVertex(f.fx[o], f.fx[o + 1], f.fx[o + 2]).setColor(f.fx[o + 3], f.fx[o + 4], f.fx[o + 5], f.fx[o + 6]);
-            }
-            MeshData md = bb.build();
-            if (md != null) {
-                RenderSystem.enableBlend();
-                RenderSystem.defaultBlendFunc();
-                RenderSystem.depthMask(false);
-                RenderSystem.disableCull();
-                fxBuffer.bind();
-                fxBuffer.upload(md);
-                fxBuffer.drawWithShader(view, proj, GameRenderer.getPositionColorShader());
-                VertexBuffer.unbind();
-                RenderSystem.enableCull();
-                RenderSystem.depthMask(true);
-                RenderSystem.disableBlend();
-            }
-        }
+        // прозрачные эффекты (дым, пыль, следы) и светящиеся (вспышки, искры, огонь, трассеры)
+        drawFx(f.fx, f.fxCount, false);
+        drawFx(f.glow, f.glowCount, true);
 
         // оружие в руках: поверх всего, своя перспектива
         if (f.drawViewmodel && viewmodel.count() > 0) {
@@ -294,6 +248,31 @@ public final class FpsRenderer implements AutoCloseable {
         VertexBuffer.unbind();
         RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
+    }
+
+    private void drawFx(float[] data, int count, boolean additive) {
+        if (count < 3) return;
+        int n = count - count % 3;
+        BufferBuilder bb = new BufferBuilder(fxScratch, VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i < n; i++) {
+            int o = i * 7;
+            bb.addVertex(data[o], data[o + 1], data[o + 2]).setColor(data[o + 3], data[o + 4], data[o + 5], data[o + 6]);
+        }
+        MeshData md = bb.build();
+        if (md == null) return;
+        RenderSystem.enableBlend();
+        if (additive) RenderSystem.blendFunc(770, 1); // SRC_ALPHA, ONE
+        else RenderSystem.defaultBlendFunc();
+        RenderSystem.depthMask(false);
+        RenderSystem.disableCull();
+        fxBuffer.bind();
+        fxBuffer.upload(md);
+        fxBuffer.drawWithShader(view, proj, GameRenderer.getPositionColorShader());
+        VertexBuffer.unbind();
+        RenderSystem.enableCull();
+        RenderSystem.depthMask(true);
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableBlend();
     }
 
     /** Проекция точки мира на экран (0..1), или null, если за камерой. */

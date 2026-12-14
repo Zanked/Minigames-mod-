@@ -28,7 +28,7 @@ float hash(vec2 p) {
     return fract(p.x * p.y);
 }
 
-float noise(vec2 p) {
+float vnoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
     float a = hash(i), b = hash(i + vec2(1, 0)), c = hash(i + vec2(0, 1)), d = hash(i + vec2(1, 1));
@@ -36,7 +36,7 @@ float noise(vec2 p) {
 }
 
 float fbm(vec2 p) {
-    return noise(p) * 0.55 + noise(p * 2.13) * 0.28 + noise(p * 4.37) * 0.17;
+    return vnoise(p) * 0.55 + vnoise(p * 2.13) * 0.28 + vnoise(p * 4.37) * 0.17;
 }
 
 // Плоские координаты поверхности по нормали (горизонталь — xz, стены — вдоль стены и y)
@@ -80,12 +80,12 @@ vec3 detail(vec3 base, int mat, vec3 p, vec3 n) {
     } else if (mat == 5) { // дерево: доски
         float plank = aY > 0.7 ? p.x * 4.0 : uv.y * 5.0;
         float g = lineMask(plank, 0.06);
-        float grain = noise(vec2(plank * 1.3, (aY > 0.7 ? p.z : uv.x) * 6.0));
+        float grain = vnoise(vec2(plank * 1.3, (aY > 0.7 ? p.z : uv.x) * 6.0));
         base *= (0.88 + 0.1 * hash(vec2(floor(plank), 3.0)) + 0.06 * grain) * mix(0.75, 1.0, g);
     } else if (mat == 7) { // ткань
         base *= 0.96 + 0.04 * sin(uv.x * 60.0) * sin(uv.y * 60.0);
     } else if (mat == 8) { // листва
-        base *= 0.9 + 0.2 * noise(p.xz * 3.0 + p.y);
+        base *= 0.9 + 0.2 * vnoise(p.xz * 3.0 + p.y);
     } else if (mat == 9) { // черепица
         vec2 t = uv * vec2(3.0, 4.0);
         base *= mix(0.8, 1.0, lineMask(t.y, 0.08)) * (0.92 + 0.1 * hash(floor(t)));

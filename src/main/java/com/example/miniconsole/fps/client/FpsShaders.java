@@ -26,7 +26,16 @@ public final class FpsShaders {
             .padding(1)
             .build();
 
-    public static ShaderInstance world, shadow, sky, post;
+    /** Интерфейс: позиция, UV (атлас/локальные координаты), цвет, UV1 (режим|размытие, параметр), UV2 (полуразмеры×4). */
+    public static final VertexFormat UI_FORMAT = VertexFormat.builder()
+            .add("Position", VertexFormatElement.POSITION)
+            .add("UV0", VertexFormatElement.UV0)
+            .add("Color", VertexFormatElement.COLOR)
+            .add("UV1", VertexFormatElement.UV1)
+            .add("UV2", VertexFormatElement.UV2)
+            .build();
+
+    public static ShaderInstance world, shadow, sky, post, ui;
 
     public static String error;
 
@@ -38,6 +47,7 @@ public final class FpsShaders {
             e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_shadow"), FORMAT), s -> shadow = s);
             e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_sky"), DefaultVertexFormat.POSITION), s -> sky = s);
             e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_post"), DefaultVertexFormat.POSITION), s -> post = s);
+            e.registerShader(new ShaderInstance(e.getResourceProvider(), rl("fps_ui"), UI_FORMAT), s -> ui = s);
             error = null;
         } catch (IOException ex) {
             error = ex.getMessage();
@@ -50,6 +60,6 @@ public final class FpsShaders {
     }
 
     public static boolean ready() {
-        return world != null && shadow != null && sky != null && post != null;
+        return world != null && shadow != null && sky != null && post != null && ui != null;
     }
 }

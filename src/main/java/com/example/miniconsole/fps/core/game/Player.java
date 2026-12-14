@@ -50,6 +50,7 @@ public final class Player {
     public float lastShot = -10;
     public float punchPitch, punchYaw;       // отдача (видимая/для прицела)
     public float zoom;                       // 0 — нет, 1, 2
+    public boolean ads;                      // прицеливание (ПКМ) у оружия без оптики
     public float plantProgress, defuseProgress;
     public int gunGameLevel;
 
@@ -183,6 +184,7 @@ public final class Player {
         Weapon w = weapon();
         float base = w.speed > 0 ? w.speed : 5.8f;
         if (zoom > 0) base *= 0.55f;
+        if (ads) base *= 0.78f;
         return base;
     }
 }
