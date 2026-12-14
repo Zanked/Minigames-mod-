@@ -84,7 +84,9 @@ public final class GoalPlanner {
                 case ECONOMIST -> s.second > 600 ? 35 : 15;
                 case DEFENDER -> s.ownBedAlive ? (s.second > 360 && s.armorTier >= 1 ? 32 : 8) : 50;
             };
-            if (s.teamRush && s.blocks() >= 12) attack += 45; // идём всей командой
+            // идём всей командой; защитник присоединяется, только когда кровать уже укреплена и прошло время
+            boolean joins = r != BotRole.DEFENDER || (s.defenseMissing == 0 && s.second > 300) || !s.ownBedAlive;
+            if (s.teamRush && s.blocks() >= 12 && joins) attack += 45;
             // чем дольше матч, тем агрессивнее (никто не сидит на базе до конца)
             if (s.second > 600) attack += Math.min(40, (s.second - 600) / 15.0);
             if (!s.ownBedAlive) attack += 15;             // терять нечего

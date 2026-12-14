@@ -333,7 +333,7 @@ public final class MurderBrain {
             if (canShoot() && bot.distanceTo(threat) < 30 && bot.hasLineOfSight(threat)) {
                 act = Act.SHOOT;
                 shootTarget = threat;
-            } else if (tp != null && (trapIdx = trapFor(tp, 7)) >= 0) {
+            } else if (tp != null && (trapIdx = trapFor(tp, 10)) >= 0) {
                 act = Act.TRAP;
                 afterTrap = Act.FLEE;
             } else {
@@ -443,7 +443,7 @@ public final class MurderBrain {
             }
         }
         if (best != null) {
-            int trap = trapFor(best, 9);
+            int trap = trapFor(best, 14);
             if (trap >= 0 && witnessesNear(m.trapButton(trap)) == 0 && rng.nextDouble() < 0.7) {
                 victim = best;
                 trapIdx = trap;

@@ -718,6 +718,13 @@ public final class BotBrain {
         bot.setYHeadRot(facing);
         bot.getLookControl().setLookAt(bot.getX() - dirX * 0.5, bot.getY() - 1.4, bot.getZ() - dirZ * 0.5);
         double progress = (bot.getX() - standC.x) * dirX + (bot.getZ() - standC.z) * dirZ;
+        // присед держит на краю, как у игрока: дальше ~0.3 блока за край не уехать
+        if (progress > 0.3) {
+            Vec3 v = bot.getDeltaMovement();
+            double out = v.x * dirX + v.z * dirZ;
+            if (out > 0) bot.setDeltaMovement(v.x - out * dirX, v.y, v.z - out * dirZ);
+            if (progress > 0.45) bot.setPos(bot.getX() - (progress - 0.4) * dirX, bot.getY(), bot.getZ() - (progress - 0.4) * dirZ);
+        }
         if (progress < 0.24) {
             bot.getMoveControl().strafe((float) -backSpeed(), 0f); // назад, к краю
             return;
@@ -963,10 +970,10 @@ public final class BotBrain {
             // позвать ботов-тиммейтов в совместную атаку (иногда идут в одиночку)
             int mates = 0;
             for (Participant p : home.members) if (p != me && p.bot && p.alive()) mates++;
-            if (rushTarget != null && mates > 0 && now >= home.rushUntil && rng.nextDouble() < 0.55) {
+            if (rushTarget != null && mates > 0 && now >= home.rushUntil + 900 && m.second() > 120 && rng.nextDouble() < 0.5) {
                 home.rushTarget = rushTarget;
                 home.rushUntil = now + 1200;
-                m.chat.say(me, Topic.TEAM_PUSH, 0.8, true);
+                m.chat.say(me, Topic.TEAM_PUSH, 0.45, false);
             }
         }
         if (rushTarget == null) {
