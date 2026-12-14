@@ -32,6 +32,9 @@ public final class BotState {
     public boolean atHome = true;
     public boolean resourcesAtGenerator;  // на генераторе лежит что-то полезное
     public double diamondIslandDist = 40;
+    public double midDist = 999;          // до изумрудов в центре
+    public boolean teamRush;              // команда собралась атаковать вместе
+    public boolean bedThreatRecent;       // недавно к нашей кровати лезли — надо укрепить
 
     // приказ от игрока-тиммейта в чате
     public enum Order { NONE, DEFEND, RUSH, HELP, DIAMONDS }

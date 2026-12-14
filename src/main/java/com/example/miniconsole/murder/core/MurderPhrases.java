@@ -14,7 +14,7 @@ public final class MurderPhrases {
 
     public enum Topic {
         START, ACCUSE, SUSPECT, FOUND_BODY, SCARED, GOT_BOW, DETECTIVE_DOWN, RELIEF, WIN, LOSE,
-        MURDERER_BLUFF, INFECTED_GROWL, LAST_ALIVE, GG, GREET, BOT_ACCUSED, DENY
+        MURDERER_BLUFF, INFECTED_GROWL, LAST_ALIVE, GG, GREET, BOT_ACCUSED, DENY, REMIND, NEAR, ALIBI
     }
 
     private static final Map<Topic, List<ChatPhrases.Line>> LINES = new EnumMap<>(Topic.class);
@@ -42,6 +42,12 @@ public final class MurderPhrases {
         add(Topic.GG, "гг", "gg", "гг вп", "gg wp", "ггвп", "ggwp");
         add(Topic.GREET, "привет", "hi", "хай", "hey", "ку", "yo");
         add(Topic.BOT_ACCUSED, "я не бот лол", "im not a bot lol", "сам бот", "you are the bot", "обидно", "rude");
+        add(Topic.REMIND, "напоминаю: убийца — %s", "reminder: %s is the murderer", "%s всё ещё жив, это он", "%s is still alive, its him",
+                "не подходите к %s", "stay away from %s", "детектив, стреляй в %s", "detective shoot %s", "я видел, %s убил", "i saw %s kill");
+        add(Topic.NEAR, "%s рядом, осторожно!", "%s is close, careful!", "%s идёт сюда", "%s is coming",
+                "бегите, %s тут", "run, %s is here", "%s за нами", "%s behind us");
+        add(Topic.ALIBI, "я был в другом конце города", "i was across town", "я всё время собирал золото", "i was farming gold",
+                "я был с вами", "i was with you guys", "проверьте меня, я чист", "check me, im clean");
         add(Topic.DENY, "это не я!", "its not me!", "врёт он", "hes lying", "я невиновный!", "im innocent!", "проверьте меня", "watch me then");
     }
 

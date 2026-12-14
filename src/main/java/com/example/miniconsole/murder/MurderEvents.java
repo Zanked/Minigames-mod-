@@ -207,6 +207,15 @@ public final class MurderEvents {
             if (m.useLever(e.getPos())) Msg.bar(sp, "§dЧто-то щёлкнуло...");
             return;
         }
+        if (state.getBlock() instanceof net.minecraft.world.level.block.ButtonBlock && m != null) {
+            int trap = m.trapAt(e.getPos());
+            if (trap >= 0) {
+                e.setCanceled(true);
+                e.setCancellationResult(InteractionResult.SUCCESS);
+                if (!m.triggerTrap(trap, m.participant(sp))) Msg.bar(sp, "§7Ловушка перезаряжается...");
+                return;
+            }
+        }
         // сундук в тайнике можно открыть; остальное — декорации
         // (ПКМ мечом по блоку: блок не «используется», дальше сработает бросок через RightClickItem)
         if (!state.is(net.minecraft.world.level.block.Blocks.CHEST)) e.setUseBlock(TriState.FALSE);

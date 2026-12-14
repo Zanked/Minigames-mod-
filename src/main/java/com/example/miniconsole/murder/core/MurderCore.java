@@ -122,6 +122,10 @@ public final class MurderCore {
         public static final int GATE_TICKS = 30 * 20;
         public static final int SECRET_OPEN_TICKS = 8 * 20;
         public static final int SECRET_EVENT_TICKS = 40 * 20;
+        public static final int TRAP_COOLDOWN = 45 * 20;          // ловушку можно нажать раз в 45 с
+        public static final int TRAP_DARK = 7 * 20;
+        public static final int TRAP_SLOW = 5 * 20;
+        public static final int TRAP_GLOW = 10 * 20;
         public static final int MIN_PLAYERS = 8, MAX_PLAYERS = 12;
     }
 

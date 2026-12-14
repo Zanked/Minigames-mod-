@@ -47,6 +47,15 @@ public final class PurchasePlanner {
         // 7. железная броня и меч на золото
         if (s.armorTier < 2 && afford(s, Offer.IRON_ARMOR)) return Purchase.of(Offer.IRON_ARMOR);
         if (s.swordTier < 2 && afford(s, Offer.IRON_SWORD)) return Purchase.of(Offer.IRON_SWORD);
+        // 7б. каждому — один огненный шар (сбить с моста) и один динамит под атаку
+        if (s.fireballs < 1 && s.second > 150 && s.money(Currency.IRON) >= 60 && afford(s, Offer.FIRE_CHARGE))
+            return Purchase.of(Offer.FIRE_CHARGE);
+        if (s.tnt < 1 && s.role != BotRole.DEFENDER && s.enemyBedsAlive && s.money(Currency.GOLD) >= 8 && afford(s, Offer.TNT))
+            return Purchase.of(Offer.TNT);
+        // лук — не только охотнику: защитник отстреливает строящих мост, остальные — после брони
+        if (s.bowTier < 1 && s.role != BotRole.RUSHER && s.armorTier >= 2 && s.money(Currency.GOLD) >= 16 && afford(s, Offer.BOW))
+            return Purchase.of(Offer.BOW);
+        if (s.bowTier >= 1 && s.arrows < 8 && afford(s, Offer.ARROWS)) return Purchase.of(Offer.ARROWS);
         // 8. охотнику — лук, стрелы, яблоки
         if (s.role == BotRole.HUNTER) {
             if (s.bowTier < 1 && afford(s, Offer.BOW)) return Purchase.of(Offer.BOW);

@@ -23,11 +23,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.pathfinder.Path;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -37,17 +38,21 @@ import java.util.UUID;
 
 /**
  * Мозг бота Murder Mystery. Бот НЕ знает чужих ролей: только то, что видел сам (меч в руке, убийство, бросок,
- * кто стоял у тела), что услышал (крик, обвинения в чате) и что объявлено всем (детектив погиб, лук на полу).
+ * кто последним был рядом с жертвой, кто ходит за ним хвостом), что услышал (крик, обвинения в чате) и что объявлено всем.
+ * <p>
+ * У каждого бота свой характер (общительный/одиночка, смелый/трус, жадный до золота, болтливый) и свои любимые места,
+ * поэтому боты не ходят толпой по одному маршруту.
  * <ul>
- *   <li>Невиновный: собирает золото, держится людей, убегает и прячется, покупает/подбирает лук, стреляет в убийцу.</li>
- *   <li>Детектив: патрулирует, смотрит на игроков, идёт к телам, следит за подозрительными, стреляет при уверенности.</li>
- *   <li>Убийца: ведёт себя как все, ищет жертву без свидетелей, подходит шагом, достаёт меч в последний момент,
- *       бросает меч в убегающих, уходит другим маршрутом, избегает тех, у кого лук, «отмазывается» в чате.</li>
+ *   <li>Невиновный: золото, свои места, иногда держится приятеля, убегает и прячется в шкафы, жмёт ловушки на убийцу,
+ *       запоминает убийцу и напоминает о нём в чате, подозревает «последнего рядом с жертвой».</li>
+ *   <li>Детектив: патрулирует, расследует тела, «пасёт» подозреваемого на дистанции, стреляет при уверенности.</li>
+ *   <li>Убийца: ведёт себя как все, ищет одиночек, не лезет в лоб на лук, охотится на детектива, если тот один,
+ *       жмёт ловушки (темнота/липкий пол) перед ударом, бросает меч в убегающих, уходит и сваливает вину на других.</li>
  *   <li>Заражённый: охотится; выжившие убегают и отстреливаются.</li>
  * </ul>
  */
 public final class MurderBrain {
-    private enum Act { WANDER, GOLD, GROUP, FLEE, HIDE, GET_BOW, SHOOT, PATROL, INVESTIGATE, FOLLOW, BLEND, STALK, STRIKE, ESCAPE, EVADE, CHASE, HUNT }
+    private enum Act { WANDER, GOLD, GROUP, FLEE, HIDE, GET_BOW, SHOOT, PATROL, INVESTIGATE, FOLLOW, BLEND, STALK, STRIKE, ESCAPE, EVADE, CHASE, HUNT, TRAP }
 
     private final MurderBot bot;
     private final MurderMatch m;
@@ -59,21 +64,33 @@ public final class MurderBrain {
     private final Set<UUID> armed = new HashSet<>();
     private final Set<UUID> knownBodies = new HashSet<>();
     private final Set<UUID> accused = new HashSet<>();
+    private final Set<UUID> voiced = new HashSet<>();
     private final Map<UUID, Vec3> lastSeen = new HashMap<>();
+    private final Map<UUID, Integer> lastSeenTick = new HashMap<>();
+    private final Map<UUID, Integer> closeTicks = new HashMap<>();
     private final List<Seen> visible = new ArrayList<>();
+    private final Deque<Vec3> recent = new ArrayDeque<>();
 
     private record Seen(MurderParticipant p, LivingEntity body, double dist) {}
+
+    // характер
+    private final double social, brave, greed, chatty;
+    private final List<Vec3> favorites = new ArrayList<>();
 
     private Act act = Act.WANDER;
     private int age, thinkTimer, idleTimer;
 
     // угрозы и улики
     private LivingEntity threat;
+    private UUID knownKiller;
+    private int lastRemind = -10000, lastNear = -10000;
     private Vec3 danger;
     private int dangerTick = -10000;
     private Vec3 lastBody;
     private int lastBodyTick = -10000;
     private boolean investigated = true;
+    private UUID buddy;
+    private int buddyUntil;
 
     // движение
     private Vec3 navTarget, wanderTarget;
@@ -83,11 +100,15 @@ public final class MurderBrain {
     private LivingEntity shootTarget;
     private int draw, attackCd;
 
+    // ловушки
+    private int trapIdx = -1;
+    private Act afterTrap = Act.FLEE;
+
     // убийца
     private MurderParticipant victim;
-    private int stalkStart, strikeStart, killCooldownUntil, aggressiveUntil;
+    private int stalkStart, strikeStart, killCooldownUntil, aggressiveUntil, blameAt = -1;
     private Vec3 escapeFrom, huntTarget;
-    private int huntUntil, chasePause;
+    private int huntUntil, chasePause, throwCooldownUntil;
 
     MurderBrain(MurderBot bot, MurderMatch m, MurderParticipant me) {
         this.bot = bot;
@@ -97,6 +118,17 @@ public final class MurderBrain {
         this.rng = bot.getRandom();
         this.level = m.level;
         this.thinkTimer = 5 + rng.nextInt(20);
+        this.social = rng.nextDouble();
+        this.brave = rng.nextDouble();
+        this.greed = 0.3 + rng.nextDouble() * 0.7;
+        this.chatty = 0.4 + rng.nextDouble() * 0.6;
+        // любимые места: несколько точек вокруг случайного «своего» уголка карты
+        if (!m.waypoints.isEmpty()) {
+            Vec3 anchor = m.waypoints.get(rng.nextInt(m.waypoints.size()));
+            List<Vec3> sorted = new ArrayList<>(m.waypoints);
+            sorted.sort((a, b) -> Double.compare(a.distanceTo(anchor), b.distanceTo(anchor)));
+            for (int i = 0; i < Math.min(6, sorted.size()); i++) favorites.add(sorted.get(i));
+        }
     }
 
     private boolean good() {
@@ -112,6 +144,7 @@ public final class MurderBrain {
         if (--thinkTimer <= 0) {
             perceive();
             decide();
+            talk();
             thinkTimer = diff.reactionTicks + rng.nextInt(4);
         }
         perform();
@@ -120,13 +153,15 @@ public final class MurderBrain {
     // ============================================================ восприятие
 
     private double viewDistance() {
-        return diff.viewDistance * (bot.hasEffect(MobEffects.DARKNESS) ? 0.4 : 1.0);
+        return diff.viewDistance * (bot.hasEffect(MobEffects.DARKNESS) || bot.hasEffect(MobEffects.BLINDNESS) ? 0.35 : 1.0);
     }
 
-    /** Видит ли бот сущность: дальность, угол обзора, прямая видимость. */
+    /** Видит ли бот сущность: дальность, угол обзора, прямая видимость; присевшего видно хуже. */
     private boolean sees(LivingEntity e) {
         double d = bot.distanceTo(e);
-        if (d > viewDistance()) return false;
+        double range = viewDistance() * (e.isCrouching() ? 0.5 : 1.0);
+        if (e.hasEffect(MobEffects.INVISIBILITY)) range = 3;
+        if (d > range) return false;
         if (d > 2.5) {
             Vec3 look = bot.getViewVector(1f);
             Vec3 to = e.getEyePosition().subtract(bot.getEyePosition()).normalize();
@@ -143,13 +178,14 @@ public final class MurderBrain {
     }
 
     private boolean partner(MurderParticipant p) {
-        return !good() && p.role.killer() == me.role.killer() && p.role == me.role;
+        return !good() && p.role == me.role;
     }
 
     private void perceive() {
         visible.clear();
         threat = null;
         double threatD = 999;
+        int now = m.ticks();
         for (MurderParticipant p : m.participants.values()) {
             if (p == me || !p.active()) continue;
             LivingEntity b = m.body(p);
@@ -157,51 +193,102 @@ public final class MurderBrain {
             double d = bot.distanceTo(b);
             visible.add(new Seen(p, b, d));
             lastSeen.put(p.id, b.position());
+            lastSeenTick.put(p.id, now);
             boolean sword = b.getMainHandItem().is(Items.IRON_SWORD);
             boolean bow = b.getMainHandItem().is(Items.BOW) || (b.isUsingItem() && b.getUseItem().is(Items.BOW));
             if (bow) armed.add(p.id);
-            if (good()) {
-                if (bow && m.mode != Mode.INFECTION) sus.clear(p.id); // у убийцы лука не бывает
-                if (sword || p.role == Role.INFECTED && m.mode == Mode.INFECTION) {
-                    boolean news = !sus.isCertain(p.id);
-                    sus.saw(p.id);
-                    if (news && m.mode != Mode.INFECTION) accuse(p, true);
-                    danger = b.position();
-                    dangerTick = age;
+            if (!good()) continue;
+            if (bow && m.mode != Mode.INFECTION && !sus.isCertain(p.id)) sus.clear(p.id); // у убийцы лука не бывает
+            if (sword || p.role == Role.INFECTED && m.mode == Mode.INFECTION) {
+                boolean news = !sus.isCertain(p.id);
+                sus.saw(p.id);
+                if (m.mode != Mode.INFECTION) {
+                    knownKiller = p.id;
+                    if (news) accuse(p, true);
                 }
-                if (sus.isCertain(p.id) && d < threatD) {
-                    threatD = d;
-                    threat = b;
+                danger = b.position();
+                dangerTick = age;
+            }
+            // поведение, которое настораживает живого игрока
+            if (m.mode != Mode.INFECTION) {
+                Vec3 v = b.getDeltaMovement().multiply(1, 0, 1);
+                Vec3 toMe = bot.position().subtract(b.position()).multiply(1, 0, 1);
+                if (d < 9 && b.isSprinting() && v.lengthSqr() > 0.01 && toMe.lengthSqr() > 0.01 && v.normalize().dot(toMe.normalize()) > 0.8) {
+                    sus.add(p.id, 0.04); // бежит прямо на меня
                 }
+                int close = closeTicks.getOrDefault(p.id, 0);
+                close = d < 8 ? close + diff.reactionTicks : Math.max(0, close - diff.reactionTicks * 2);
+                if (close > 500) { // ходит за мной хвостом уже ~25 с
+                    sus.add(p.id, 0.15);
+                    close = 0;
+                }
+                closeTicks.put(p.id, close);
+            }
+            boolean dangerous = sus.isCertain(p.id) || (sus.of(p.id) >= 0.75 && d < 7);
+            if (dangerous && d < threatD) {
+                threatD = d;
+                threat = b;
             }
         }
-        // тела
+        if (knownKiller != null) {
+            MurderParticipant k = m.participants.get(knownKiller);
+            if (k == null || !k.active()) knownKiller = null;
+        }
+        // тела: вспоминаем, кто последним был рядом с жертвой
         for (MurderMatch.Corpse c : m.corpses) {
             if (knownBodies.contains(c.victim()) || !seesPos(c.pos())) continue;
             knownBodies.add(c.victim());
+            sus.clear(c.victim());
             m.stats.bodiesFound++;
             lastBody = c.pos();
             lastBodyTick = age;
             investigated = false;
-            if (good()) {
-                danger = c.pos();
-                dangerTick = age;
-                m.chat.say(me, Topic.FOUND_BODY, 0.35, false);
-                // кто стоит над свежим телом — подозрителен
-                for (Seen s : visible) {
-                    if (s.body.position().distanceTo(c.pos()) < 6 && m.ticks() - c.tick() < 200) {
-                        sus.add(s.p.id, diff == MurderDifficulty.EASY ? 0.2 : 0.35);
-                        if (sus.of(s.p.id) > 0.5 && rng.nextFloat() < 0.4f) m.chat.say(me, Topic.SUSPECT, 0.6, false, s.p.name, s.p.id);
-                    }
+            if (!good()) continue;
+            danger = c.pos();
+            dangerTick = age;
+            m.chat.say(me, Topic.FOUND_BODY, 0.3 * chatty, false);
+            for (Map.Entry<UUID, Vec3> e : lastSeen.entrySet()) {
+                if (e.getKey().equals(me.id) || e.getKey().equals(c.victim())) continue;
+                int when = lastSeenTick.getOrDefault(e.getKey(), -10000);
+                if (e.getValue().distanceTo(c.pos()) < 10 && Math.abs(when - c.tick()) < 600) {
+                    sus.add(e.getKey(), 0.32 * (1.0 - Math.abs(when - c.tick()) / 600.0));
                 }
             }
+            for (Seen s : visible) {
+                if (s.body.position().distanceTo(c.pos()) < 6 && now - c.tick() < 200) sus.add(s.p.id, 0.3);
+            }
         }
-        sus.decay(0.0015 * diff.reactionTicks);
+        sus.decay(0.0012 * diff.reactionTicks);
     }
 
     private void accuse(MurderParticipant p, boolean sure) {
         if (!accused.add(p.id)) return;
-        m.chat.say(me, sure ? Topic.ACCUSE : Topic.SUSPECT, sure ? 0.85 : 0.5, true, p.name, p.id);
+        m.chat.say(me, sure ? Topic.ACCUSE : Topic.SUSPECT, sure ? 0.9 : 0.5 * chatty, true, p.name, p.id);
+        lastRemind = age;
+    }
+
+    /** Живое общение: напомнить про убийцу, предупредить, поделиться подозрением. */
+    private void talk() {
+        if (!good() || m.mode == Mode.INFECTION) return;
+        if (knownKiller != null) {
+            MurderParticipant k = m.participants.get(knownKiller);
+            if (k == null) return;
+            boolean near = false;
+            for (Seen s : visible) if (s.p == k && s.dist < 16) near = true;
+            if (near && age - lastNear > 300) {
+                lastNear = age;
+                m.chat.say(me, Topic.NEAR, 0.6 * chatty, true, k.name, k.id);
+            } else if (age - lastRemind > 700 + rng.nextInt(700)) {
+                lastRemind = age;
+                m.chat.say(me, Topic.REMIND, 0.5 * chatty, false, k.name, k.id);
+            }
+            return;
+        }
+        UUID top = sus.top();
+        if (top != null && sus.of(top) >= 0.5 && voiced.add(top)) {
+            MurderParticipant p = m.participants.get(top);
+            if (p != null) m.chat.say(me, Topic.SUSPECT, 0.6 * chatty, false, p.name, p.id);
+        }
     }
 
     // ============================================================ решения
@@ -212,6 +299,7 @@ public final class MurderBrain {
 
     private void decide() {
         Act before = act;
+        if (act == Act.TRAP && trapIdx >= 0 && m.trapReady(trapIdx)) return; // идём жать кнопку
         if (me.role == Role.MURDERER) decideMurderer();
         else if (me.role == Role.INFECTED) act = Act.CHASE;
         else decideGood();
@@ -219,26 +307,45 @@ public final class MurderBrain {
             navTarget = null;
             repath = 0;
             if (before == Act.SHOOT && bot.isUsingItem()) bot.stopUsingItem();
+            if (before == Act.HIDE) bot.setShiftKeyDown(false);
             draw = 0;
         }
     }
 
+    /** Готовая ловушка рядом со мной, в которой сейчас стоит {@code target} (а я — нет). */
+    private int trapFor(MurderParticipant target, double maxDist) {
+        for (int i = 0; i < m.map.traps.size(); i++) {
+            if (!m.trapReady(i)) continue;
+            String kind = m.map.traps.get(i).kind();
+            if (!good() && kind.equals("glow")) continue; // убийце подсветка не нужна
+            if (bot.position().distanceTo(m.trapButton(i)) > maxDist) continue;
+            List<MurderParticipant> inside = m.inTrap(i);
+            if (!inside.contains(target)) continue;
+            if (inside.contains(me) && !kind.equals("glow")) continue;
+            return i;
+        }
+        return -1;
+    }
+
     private void decideGood() {
         if (threat != null && threat.isAlive() && bot.distanceTo(threat) < 24) {
+            MurderParticipant tp = m.participant(threat);
             if (canShoot() && bot.distanceTo(threat) < 30 && bot.hasLineOfSight(threat)) {
                 act = Act.SHOOT;
                 shootTarget = threat;
+            } else if (tp != null && (trapIdx = trapFor(tp, 7)) >= 0) {
+                act = Act.TRAP;
+                afterTrap = Act.FLEE;
             } else {
-                if (act != Act.FLEE) m.chat.say(me, Topic.SCARED, 0.12, false);
+                if (act != Act.FLEE) m.chat.say(me, Topic.SCARED, 0.1 * chatty, false);
                 act = Act.FLEE;
             }
             return;
         }
-        // уверенный (но не 100%) выстрел по подозреваемому
         if (canShoot()) {
             for (Seen s : visible) {
                 double v = sus.of(s.p.id);
-                if (v >= diff.shootConfidence && s.dist < 28) {
+                if (v >= diff.shootConfidence && s.dist < 28 && !armed.contains(s.p.id)) {
                     act = Act.SHOOT;
                     shootTarget = s.body;
                     return;
@@ -246,14 +353,16 @@ public final class MurderBrain {
             }
         }
         Vec3 bow = m.bowDrop();
-        if (bow != null && me.role == Role.INNOCENT && !me.hasBow && bot.position().distanceTo(bow) < 50
+        if (bow != null && me.role == Role.INNOCENT && !me.hasBow && bot.position().distanceTo(bow) < 60
+                && (brave > 0.3 || bot.position().distanceTo(bow) < 20)
                 && (threat == null || threat.position().distanceTo(bow) > 10)) {
             act = Act.GET_BOW;
             return;
         }
-        boolean scared = age - dangerTick < 300 && !canShoot();
+        boolean scared = age - dangerTick < 200 + (int) ((1 - brave) * 300) && !canShoot();
         if (scared) {
-            act = (m.aliveGood() <= 3 || rng.nextFloat() < 0.5f) ? Act.HIDE : Act.GROUP;
+            boolean few = m.aliveGood() <= 3;
+            act = (few || brave < 0.4) ? Act.HIDE : (social > 0.5 && pickBuddy() ? Act.GROUP : Act.WANDER);
             return;
         }
         if (me.role == Role.DETECTIVE || (me.role == Role.SURVIVOR && canShoot())) {
@@ -266,24 +375,42 @@ public final class MurderBrain {
                 act = Act.FOLLOW;
                 return;
             }
-            act = nearestGold(16) != null && rng.nextFloat() < 0.4f ? Act.GOLD : Act.PATROL;
+            act = nearestGold(14) != null && rng.nextDouble() < greed * 0.5 ? Act.GOLD : Act.PATROL;
             return;
         }
-        if (nearestGold(22) != null && rng.nextFloat() < 0.8f) {
+        if (act == Act.GROUP && age < buddyUntil) return;
+        if (nearestGold(20) != null && rng.nextDouble() < greed * 0.85) {
             act = Act.GOLD;
             return;
         }
-        act = rng.nextFloat() < 0.35f ? Act.GROUP : Act.WANDER;
+        if (rng.nextDouble() < social * 0.45 && pickBuddy()) {
+            act = Act.GROUP;
+            return;
+        }
+        act = Act.WANDER;
+    }
+
+    private boolean pickBuddy() {
+        List<Seen> ok = new ArrayList<>();
+        for (Seen s : visible) if (sus.of(s.p.id) < 0.3 && s.dist < 20) ok.add(s);
+        if (ok.isEmpty()) return false;
+        buddy = ok.get(rng.nextInt(ok.size())).p.id;
+        buddyUntil = age + 300 + rng.nextInt(400);
+        return true;
     }
 
     private void decideMurderer() {
+        if (blameAt > 0 && age >= blameAt) {
+            blameAt = -1;
+            blame();
+        }
         if (!m.prepared()) {
             act = nearestGold(20) != null ? Act.GOLD : Act.BLEND;
             return;
         }
         boolean aggressive = m.lastMinute() || age < aggressiveUntil;
         // кто-то с луком меня видит, пока я с мечом — спрятать меч и уйти
-        if (me.hasSword && bot.getMainHandItem().is(Items.IRON_SWORD)) {
+        if (bot.getMainHandItem().is(Items.IRON_SWORD)) {
             for (Seen s : visible) {
                 if (armed.contains(s.p.id) && s.dist < 22 && s.body.hasLineOfSight(bot) && !aggressive) {
                     bot.hold(ItemStack.EMPTY);
@@ -295,7 +422,9 @@ public final class MurderBrain {
         }
         if (act == Act.STRIKE && victim != null && victim.active() && age - strikeStart < 160) return;
         if (age < killCooldownUntil && !aggressive) {
-            act = escapeFrom != null && age < killCooldownUntil - 80 ? Act.ESCAPE : (nearestGold(18) != null ? Act.GOLD : Act.BLEND);
+            if (escapeFrom != null && age < killCooldownUntil - 80) act = Act.ESCAPE;
+            else if (nearestGold(18) != null && rng.nextDouble() < greed) act = Act.GOLD;
+            else act = social > 0.5 && pickBuddy() ? Act.GROUP : Act.BLEND;
             return;
         }
         MurderParticipant best = null;
@@ -304,7 +433,9 @@ public final class MurderBrain {
             if (!s.p.role.good()) continue;
             int witnesses = witnesses(s.body);
             boolean armedVictim = armed.contains(s.p.id);
-            double score = s.dist + witnesses * 25 + (armedVictim ? 18 : 0);
+            double score = s.dist + witnesses * 25;
+            // детектив один — главный приоритет; с луком в толпе — опасен
+            if (armedVictim) score += witnesses == 0 && diff != MurderDifficulty.EASY ? -12 : 18;
             boolean ok = witnesses == 0 || aggressive;
             if (ok && score < bestScore) {
                 bestScore = score;
@@ -312,14 +443,21 @@ public final class MurderBrain {
             }
         }
         if (best != null) {
+            int trap = trapFor(best, 9);
+            if (trap >= 0 && witnessesNear(m.trapButton(trap)) == 0 && rng.nextDouble() < 0.7) {
+                victim = best;
+                trapIdx = trap;
+                afterTrap = Act.STALK;
+                act = Act.TRAP;
+                return;
+            }
             if (victim != best) stalkStart = age;
             victim = best;
             act = Act.STALK;
             return;
         }
-        if (act == Act.STALK && victim != null && victim.active() && age - stalkStart < 400) return; // идём по следу
+        if (act == Act.STALK && victim != null && victim.active() && age - stalkStart < 400) return;
         if (aggressive) {
-            // компас последней минуты: идём к ближайшей жертве
             MurderParticipant near = null;
             double nd = 1e9;
             for (MurderParticipant p : m.participants.values()) {
@@ -338,18 +476,33 @@ public final class MurderBrain {
             }
         }
         if (act == Act.HUNT && huntTarget != null && age < huntUntil) return;
-        if (rng.nextFloat() < 0.3f && nearestGold(16) != null) {
+        if (rng.nextDouble() < greed * 0.4 && nearestGold(16) != null) {
             act = Act.GOLD;
             return;
         }
-        // ищет людей там, где их видел, или обходит дом
         List<Vec3> seen = new ArrayList<>();
+        int now = m.ticks();
         for (MurderParticipant p : m.participants.values())
-            if (p.active() && p.role.good() && lastSeen.containsKey(p.id)) seen.add(lastSeen.get(p.id));
-        huntTarget = !seen.isEmpty() && rng.nextFloat() < 0.6f ? seen.get(rng.nextInt(seen.size()))
-                : m.waypoints.get(rng.nextInt(m.waypoints.size()));
+            if (p.active() && p.role.good() && lastSeen.containsKey(p.id) && now - lastSeenTick.getOrDefault(p.id, 0) < 900)
+                seen.add(lastSeen.get(p.id));
+        huntTarget = !seen.isEmpty() && rng.nextFloat() < 0.6f ? seen.get(rng.nextInt(seen.size())) : pickWaypoint(true);
         huntUntil = age + 200 + rng.nextInt(160);
         act = Act.HUNT;
+    }
+
+    /** После убийства — свалить вину на кого-то (как делают хитрые игроки) или придумать алиби. */
+    private void blame() {
+        List<MurderParticipant> cands = new ArrayList<>();
+        for (MurderParticipant p : m.participants.values()) {
+            if (p == me || !p.active() || partner(p) || !p.role.good()) continue;
+            if (lastSeen.containsKey(p.id)) cands.add(p);
+        }
+        if (cands.isEmpty()) {
+            m.chat.say(me, Topic.ALIBI, 0.3, false);
+            return;
+        }
+        MurderParticipant p = cands.get(rng.nextInt(cands.size()));
+        m.chat.say(me, Topic.SUSPECT, 0.7, false, p.name, p.id);
     }
 
     /** Сколько людей (кроме жертвы и напарника) увидят нападение. */
@@ -359,9 +512,16 @@ public final class MurderBrain {
             if (p == me || !p.active() || partner(p)) continue;
             LivingEntity b = m.body(p);
             if (b == null || b == victimBody) continue;
+            if (b.hasEffect(MobEffects.DARKNESS) || b.hasEffect(MobEffects.BLINDNESS)) continue; // в темноте не видно
             double d = Math.min(b.distanceTo(victimBody), b.distanceTo(bot));
             if (d < 20 && (b.hasLineOfSight(victimBody) || b.hasLineOfSight(bot))) n++;
         }
+        return n;
+    }
+
+    private int witnessesNear(Vec3 pos) {
+        int n = 0;
+        for (Seen s : visible) if (!partner(s.p) && s.body.position().distanceTo(pos) < 12) n++;
         return n;
     }
 
@@ -405,9 +565,45 @@ public final class MurderBrain {
                     if (age % 20 == 0) thinkTimer = 0;
                 }
             }
+            case TRAP -> pressTrap();
         }
-        if (act != Act.SHOOT && act != Act.STRIKE && act != Act.CHASE && !(me.role == Role.INFECTED)) {
+        if (act != Act.SHOOT && act != Act.STRIKE && act != Act.CHASE && me.role != Role.INFECTED) {
             if (!bot.getMainHandItem().isEmpty() && !bot.isUsingItem()) bot.hold(ItemStack.EMPTY);
+        }
+        avoidCrowd();
+    }
+
+    /** Живые игроки не стоят кучей: если вокруг толпа — отойти (кроме тех, кто держится приятеля). */
+    private void avoidCrowd() {
+        if (age % 20 != 7 || act == Act.GROUP || act == Act.STRIKE || act == Act.SHOOT || act == Act.FLEE || act == Act.TRAP) return;
+        int close = 0;
+        for (Seen s : visible) if (s.dist < 2.6) close++;
+        if (close >= 2) {
+            wanderTarget = pickWaypoint(false);
+            wanderUntil = age + 200 + rng.nextInt(200);
+            if (act == Act.GOLD || act == Act.INVESTIGATE) act = Act.WANDER;
+            navTarget = null;
+        }
+    }
+
+    private void pressTrap() {
+        if (trapIdx < 0 || !m.trapReady(trapIdx)) {
+            act = afterTrap;
+            thinkTimer = 0;
+            return;
+        }
+        Vec3 btn = m.trapButton(trapIdx);
+        if (bot.getEyePosition().distanceTo(btn) < 3.2 || goTo(btn, 1.3, 1.6)) {
+            bot.getLookControl().setLookAt(btn.x, btn.y, btn.z);
+            bot.swing(InteractionHand.MAIN_HAND, true);
+            m.triggerTrap(trapIdx, me);
+            trapIdx = -1;
+            act = afterTrap;
+            if (act == Act.STALK) {
+                stalkStart = age;
+                aggressiveUntil = age + 100; // темнота/липкий пол — бить сразу
+            }
+            navTarget = null;
         }
     }
 
@@ -430,18 +626,48 @@ public final class MurderBrain {
             if (p != null) bot.getNavigation().moveTo(p, speed);
         }
         bot.setSprinting(speed > 1.1);
-        if (speed > 1.1 && bot.onGround() && rng.nextFloat() < 0.06f) bot.getJumpControl().jump();
+        if (speed > 1.1 && bot.onGround() && rng.nextFloat() < 0.05f) bot.getJumpControl().jump();
         return false;
     }
 
-    private void wander(boolean casual) {
-        if (wanderTarget == null || age > wanderUntil || goTo(wanderTarget, casual ? 0.9 : 1.0, 1.5)) {
-            if (wanderTarget != null && rng.nextFloat() < 0.4f && age <= wanderUntil) {
-                look();
-                return;
+    /** Куда пойти: свои любимые места, не туда, где только что был, и не в толпу (если не общительный). */
+    private Vec3 pickWaypoint(boolean anywhere) {
+        if (m.waypoints.isEmpty()) return bot.position();
+        Vec3 best = null;
+        double bestScore = -1e9;
+        int now = m.ticks();
+        for (int tries = 0; tries < 12; tries++) {
+            Vec3 w = !anywhere && !favorites.isEmpty() && rng.nextDouble() < 0.55
+                    ? favorites.get(rng.nextInt(favorites.size()))
+                    : m.waypoints.get(rng.nextInt(m.waypoints.size()));
+            double score = rng.nextDouble() * 2;
+            for (Vec3 r : recent) if (r.distanceTo(w) < 4) score -= 3;
+            int crowd = 0;
+            for (Map.Entry<UUID, Vec3> e : lastSeen.entrySet()) {
+                if (now - lastSeenTick.getOrDefault(e.getKey(), -10000) < 300 && e.getValue().distanceTo(w) < 7) crowd++;
             }
-            wanderTarget = m.waypoints.get(rng.nextInt(m.waypoints.size()));
-            wanderUntil = age + 300 + rng.nextInt(300);
+            score += crowd * (social - 0.6) * 1.5;
+            score -= w.distanceTo(bot.position()) / 45.0;
+            if (w.distanceTo(bot.position()) < 3) score -= 4;
+            if (score > bestScore) {
+                bestScore = score;
+                best = w;
+            }
+        }
+        recent.addLast(best);
+        if (recent.size() > 4) recent.removeFirst();
+        return best;
+    }
+
+    private void wander(boolean casual) {
+        if (wanderTarget == null || age > wanderUntil) {
+            wanderTarget = pickWaypoint(false);
+            wanderUntil = age + 300 + rng.nextInt(400);
+        }
+        double speed = casual ? 0.9 : 0.95 + social * 0.1;
+        if (goTo(wanderTarget, speed, 1.8)) {
+            look();
+            if (rng.nextFloat() < 0.012f) wanderUntil = age; // постоял, осмотрелся — дальше
         }
     }
 
@@ -454,19 +680,20 @@ public final class MurderBrain {
         } else {
             bot.getLookControl().setLookAt(bot.getX() + rng.nextGaussian() * 6, bot.getEyeY(), bot.getZ() + rng.nextGaussian() * 6);
         }
+        if (rng.nextFloat() < 0.04f && bot.onGround()) bot.getJumpControl().jump();
     }
 
     private void group() {
-        Seen near = null;
-        for (Seen s : visible) {
-            boolean safe = !sus.isCertain(s.p.id) && (!good() || sus.of(s.p.id) < 0.4);
-            if (safe && (near == null || s.dist < near.dist)) near = s;
-        }
-        if (near == null) {
-            wander(false);
+        MurderParticipant bp = buddy == null ? null : m.participants.get(buddy);
+        LivingEntity b = bp == null ? null : m.body(bp);
+        if (b == null || sus.of(buddy) >= 0.4 || age > buddyUntil) {
+            buddy = null;
+            act = Act.WANDER;
+            thinkTimer = 0;
             return;
         }
-        if (near.dist > 4) goTo(near.body.position(), 1.05, 3.5);
+        double d = bot.distanceTo(b);
+        if (d > 5) goTo(b.position(), d > 12 ? 1.15 : 1.0, 4.0);
         else look();
     }
 
@@ -478,19 +705,18 @@ public final class MurderBrain {
             return;
         }
         if (navTarget == null || age % 40 == 0) navTarget = fleeTarget(from);
-        if (goTo(navTarget, 1.4, 1.5)) navTarget = null;
+        if (navTarget != null && goTo(navTarget, 1.4, 1.5)) navTarget = null;
     }
 
     private Vec3 fleeTarget(Vec3 from) {
         Vec3 best = null;
         double bestScore = -1e9;
         List<Vec3> options = new ArrayList<>(m.waypoints);
-        if (m.aliveGood() <= 4) options.addAll(m.hidePoints);
+        if (m.aliveGood() <= 4 || brave < 0.4) options.addAll(m.hidePoints);
         for (Vec3 w : options) {
             double s = w.distanceTo(from) - 0.6 * w.distanceTo(bot.position());
-            // не бежать сквозь угрозу
             Vec3 toW = w.subtract(bot.position()).normalize(), toT = from.subtract(bot.position()).normalize();
-            if (toW.dot(toT) > 0.5) s -= 30;
+            if (toW.dot(toT) > 0.5) s -= 30; // не бежать сквозь угрозу
             if (s > bestScore) {
                 bestScore = s;
                 best = w;
@@ -502,10 +728,10 @@ public final class MurderBrain {
     private void hide() {
         if (navTarget == null || age % 200 == 0) {
             Vec3 best = null;
-            double bd = -1;
+            double bd = -1e9;
             List<Vec3> spots = m.hidePoints.isEmpty() ? m.waypoints : m.hidePoints;
             for (Vec3 h : spots) {
-                double d = danger == null ? rng.nextDouble() * 10 : h.distanceTo(danger);
+                double d = (danger == null ? 20 : h.distanceTo(danger)) - h.distanceTo(bot.position()) * 0.4 + rng.nextDouble() * 6;
                 if (d > bd) {
                     bd = d;
                     best = h;
@@ -513,7 +739,12 @@ public final class MurderBrain {
             }
             navTarget = best;
         }
-        if (navTarget != null && goTo(navTarget, 1.25, 1.0)) look();
+        if (navTarget != null && goTo(navTarget, 1.25, 0.8)) {
+            look();
+            if (!bot.isShiftKeyDown() && rng.nextFloat() < 0.3f) bot.setShiftKeyDown(true); // присел в шкафу
+        } else if (bot.isShiftKeyDown()) {
+            bot.setShiftKeyDown(false);
+        }
     }
 
     private void follow() {
@@ -523,8 +754,14 @@ public final class MurderBrain {
             act = Act.PATROL;
             return;
         }
-        if (bot.position().distanceTo(at) > 8) goTo(at, 1.1, 7);
-        else look();
+        // держать дистанцию: не подходить вплотную к возможному убийце
+        double d = bot.position().distanceTo(at);
+        if (d > 11) goTo(at, 1.1, 9);
+        else if (d < 6) goTo(bot.position().add(bot.position().subtract(at).normalize().scale(4)), 1.1, 1.0);
+        else {
+            bot.getNavigation().stop();
+            bot.getLookControl().setLookAt(at.x, at.y + 1.5, at.z);
+        }
         if (canShoot() && sus.of(top) >= diff.shootConfidence) thinkTimer = 0;
     }
 
@@ -552,7 +789,13 @@ public final class MurderBrain {
             case HARD -> 14;
         };
         if (draw < need) return;
-        if (!bot.hasLineOfSight(t)) return; // ждём, пока выйдет из-за угла
+        if (!bot.hasLineOfSight(t)) return;
+        // не стрелять, если на линии огня кто-то другой
+        Vec3 toT = t.position().subtract(bot.position()).normalize();
+        for (Seen s : visible) {
+            if (s.body == t || s.dist > bot.distanceTo(t)) continue;
+            if (toT.dot(s.body.position().subtract(bot.position()).normalize()) > 0.985) return;
+        }
         Arrow a = new Arrow(level, bot, new ItemStack(Items.ARROW), new ItemStack(Items.BOW));
         double[] aim = Geometry.lead(bot.getX(), bot.getEyeY(), bot.getZ(), t.getX(), t.getY() + t.getBbHeight() * 0.55, t.getZ(),
                 t.getDeltaMovement().x, 0, t.getDeltaMovement().z, 2.8);
@@ -587,17 +830,24 @@ public final class MurderBrain {
             case NORMAL -> 5;
             case HARD -> 6.5;
         };
-        if (d < strikeRange && age % 8 == 0 && (m.lastMinute() || age < aggressiveUntil || okToStrike(vb))) {
+        boolean rush = m.lastMinute() || age < aggressiveUntil;
+        // вооружённая жертва смотрит прямо на меня — не лезть в лоб, обойти сбоку
+        Vec3 toMe = bot.position().subtract(vb.position()).normalize();
+        boolean facing = vb.getViewVector(1f).dot(toMe) > 0.6;
+        if (facing && armed.contains(victim.id) && !rush && d < 10) {
+            Vec3 side = new Vec3(-toMe.z, 0, toMe.x).scale((victim.id.hashCode() & 1) == 0 ? 5 : -5);
+            goTo(vb.position().add(side).subtract(toMe.scale(3)), 1.0, 1.5);
+            return;
+        }
+        if (d < strikeRange && age % 8 == 0 && (rush || okToStrike(vb))) {
             act = Act.STRIKE;
             strikeStart = age;
             return;
         }
-        // подходит как обычный игрок: шагом, иногда глядя по сторонам
         goTo(vb.position(), d > 14 ? 1.15 : 0.95, 2.0);
         if (rng.nextFloat() < 0.05f) look();
     }
 
-    /** Нет свидетелей — бьём; один свидетель — только нетерпеливый убийца и редко. */
     private boolean okToStrike(LivingEntity vb) {
         int w = witnesses(vb);
         return w == 0 || w == 1 && rng.nextDouble() > diff.murderPatience + 0.55;
@@ -613,18 +863,14 @@ public final class MurderBrain {
         bot.hold(new ItemStack(Items.IRON_SWORD));
         double d = bot.distanceTo(vb);
         bot.getLookControl().setLookAt(vb, 40f, 40f);
-        // убегает — бросок меча
         boolean fleeing = vb.getDeltaMovement().horizontalDistance() > 0.15;
-        if (d > 5 && d < 15 && bot.hasLineOfSight(vb) && throwReady() && (fleeing || rng.nextFloat() < 0.15f)
+        if (d > 5 && d < 15 && bot.hasLineOfSight(vb) && age >= throwCooldownUntil && (fleeing || armed.contains(victim.id))
                 && rng.nextDouble() < (diff == MurderDifficulty.HARD ? 0.5 : diff == MurderDifficulty.NORMAL ? 0.25 : 0.1)) {
             throwAt(vb);
             return;
         }
-        if (d > 2.6) {
-            goTo(vb.position(), 1.35, 1.5);
-        } else {
-            bot.getNavigation().stop();
-        }
+        if (d > 2.6) goTo(vb.position(), 1.35, 1.5);
+        else bot.getNavigation().stop();
         if (d <= 2.9 && attackCd <= 0) {
             bot.swing(InteractionHand.MAIN_HAND, true);
             attackCd = 10 + rng.nextInt(4);
@@ -637,12 +883,6 @@ public final class MurderBrain {
             bot.hold(ItemStack.EMPTY);
             act = Act.BLEND;
         }
-    }
-
-    private int throwCooldownUntil;
-
-    private boolean throwReady() {
-        return age >= throwCooldownUntil;
     }
 
     private void throwAt(LivingEntity t) {
@@ -669,12 +909,13 @@ public final class MurderBrain {
         victim = null;
         act = Act.ESCAPE;
         navTarget = null;
+        if (diff != MurderDifficulty.EASY && rng.nextDouble() < 0.45) blameAt = age + 200 + rng.nextInt(300);
     }
 
     private void escape() {
         Vec3 from = escapeFrom != null ? escapeFrom : bot.position();
         if (navTarget == null) navTarget = fleeTarget(from);
-        if (navTarget == null || goTo(navTarget, act == Act.EVADE ? 1.25 : 1.15, 1.5)) {
+        if (navTarget == null || goTo(navTarget, act == Act.EVADE ? 1.25 : 1.1, 1.5)) {
             navTarget = null;
             act = Act.BLEND;
         }
@@ -698,7 +939,10 @@ public final class MurderBrain {
         }
         bot.hold(new ItemStack(Items.IRON_SWORD));
         if (best == null) {
-            wander(false);
+            if (huntTarget == null || age > huntUntil || goTo(huntTarget, 1.05, 2.0)) {
+                huntTarget = pickWaypoint(true);
+                huntUntil = age + 300;
+            }
             return;
         }
         if (age < chasePause) {
@@ -712,7 +956,7 @@ public final class MurderBrain {
             MurderParticipant target = m.participant(best);
             if (rng.nextDouble() < (diff == MurderDifficulty.EASY ? 0.5 : 0.7)) {
                 m.melee(me, target);
-                if (target != null && target.role == Role.INFECTED) chasePause = age + 40 + rng.nextInt(40); // «попал», отдышался
+                if (target != null && target.role == Role.INFECTED) chasePause = age + 40 + rng.nextInt(40);
             }
             if (rng.nextFloat() < 0.1f) m.chat.say(me, Topic.INFECTED_GROWL, 0.3, false);
         }
@@ -738,6 +982,8 @@ public final class MurderBrain {
         for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, bot.getBoundingBox().inflate(radius, 4, radius),
                 e -> e.getItem().is(Items.GOLD_INGOT))) {
             double d = e.distanceTo(bot);
+            // к этому золоту уже кто-то ближе — не бежим наперегонки толпой
+            for (Seen s : visible) if (s.body.distanceTo(e) < d - 3) d += 6;
             if (d < bd) {
                 bd = d;
                 best = e;
@@ -768,6 +1014,7 @@ public final class MurderBrain {
     public void witnessDeath(MurderParticipant victimP, MurderParticipant killer, MurderMatch.Cause cause, Vec3 pos) {
         boolean saw = seesPos(pos);
         boolean heard = bot.position().distanceTo(pos) < 14;
+        if (victimP == victim) victim = null;
         if (!saw && !heard) return;
         if (good()) {
             danger = pos;
@@ -779,21 +1026,25 @@ public final class MurderBrain {
                 LivingEntity kb = m.body(killer);
                 if (kb != null && sees(kb)) {
                     sus.saw(killer.id);
+                    knownKiller = killer.id;
                     accuse(killer, true);
                 } else if (kb != null && bot.distanceTo(kb) < 10) {
                     sus.add(killer.id, 0.35);
                 }
             }
-            if ((victimP.startRole == Role.MURDERER) && saw) m.chat.say(me, Topic.RELIEF, 0.5, true);
+            if (victimP.startRole == Role.MURDERER && saw) {
+                m.chat.say(me, Topic.RELIEF, 0.5, true);
+                if (victimP.id.equals(knownKiller)) knownKiller = null;
+            }
             thinkTimer = Math.min(thinkTimer, 2);
         }
-        if (me == victim) victim = null;
     }
 
     /** Видел, как кто-то бросил меч. */
     public void sawThrow(MurderParticipant thrower, LivingEntity from) {
         if (!good() || !sees(from)) return;
         sus.saw(thrower.id);
+        if (m.mode != Mode.INFECTION) knownKiller = thrower.id;
         accuse(thrower, true);
         danger = from.position();
         dangerTick = age;
@@ -807,26 +1058,31 @@ public final class MurderBrain {
                 aggressiveUntil = age + 400; // раскрыли — терять нечего
                 m.chat.say(me, Topic.MURDERER_BLUFF, 0.5, true);
             } else {
-                m.chat.say(me, Topic.DENY, 0.5, true);
+                m.chat.say(me, rng.nextBoolean() ? Topic.DENY : Topic.ALIBI, 0.5, true);
                 sus.add(accuser, 0.15); // обвинили меня, невиновного — подозрительно
             }
             return;
         }
         if (!good()) return;
-        if (sus.isCertain(accuser)) return; // убийца врёт — не верим
-        sus.add(target, diff.chatTrust);
-        if (sus.of(target) >= 0.9) thinkTimer = Math.min(thinkTimer, 3);
+        if (sus.isCertain(accuser) || sus.of(accuser) > 0.5) return; // убийце и подозрительным не верим
+        sus.add(target, diff.chatTrust * (0.7 + chatty * 0.3));
+        if (sus.of(target) >= 0.75) { // обвинили уже несколько человек — держаться подальше
+            dangerTick = age;
+            thinkTimer = Math.min(thinkTimer, 3);
+        }
     }
 
     public void gotBow() {
-        m.chat.say(me, Topic.GOT_BOW, 0.4, false);
+        m.chat.say(me, Topic.GOT_BOW, 0.4 * chatty, false);
     }
 
     public String debug() {
         UUID top = sus.top();
-        return me.name + "[" + me.role.ru + "] " + act + " hp=" + (int) bot.getHealth() + " bow=" + me.hasBow + "/" + me.arrows
+        MurderParticipant kk = knownKiller == null ? null : m.participants.get(knownKiller);
+        return me.name + "[" + me.role.ru + "] " + act + " bow=" + me.hasBow + "/" + me.arrows
                 + " gold=" + me.goldTotal + " kills=" + me.kills + " sees=" + visible.size()
                 + (top != null ? String.format(java.util.Locale.ROOT, " sus=%.2f", sus.of(top)) : "")
-                + String.format(java.util.Locale.ROOT, " @%.0f,%.0f,%.0f", bot.getX(), bot.getY(), bot.getZ());
+                + (kk != null ? " knows=" + kk.name : "")
+                + String.format(java.util.Locale.ROOT, " soc=%.1f @%.0f,%.0f,%.0f", social, bot.getX(), bot.getY(), bot.getZ());
     }
 }

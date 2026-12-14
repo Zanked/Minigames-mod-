@@ -88,7 +88,7 @@ public final class MurderMatch {
     public final Stats stats = new Stats();
 
     public static final class Stats {
-        public int kills, throwsMade, throwKills, arrows, arrowHits, penalties, gold, bodiesFound, accusations, infections, events;
+        public int kills, throwsMade, throwKills, arrows, arrowHits, penalties, gold, bodiesFound, accusations, infections, events, traps;
     }
 
     private Phase phase = Phase.RUNNING;
@@ -103,6 +103,7 @@ public final class MurderMatch {
     private final List<Snowball> thrown = new ArrayList<>();
     private final Map<Snowball, Integer> thrownAt = new HashMap<>();
     private final Map<Integer, Integer> secretCloseAt = new HashMap<>();
+    private final Map<Integer, Integer> trapReadyAt = new HashMap<>();
     private final Map<Integer, Integer> gateOpenAt = new HashMap<>();
     private final Sidebar sidebar = new Sidebar("§c§lMURDER §f§lMYSTERY");
     private final ServerBossEvent bossBar = new ServerBossEvent(Component.literal("Murder Mystery"),
@@ -648,6 +649,63 @@ public final class MurderMatch {
             }
         }
         return false;
+    }
+
+    // =========================================================== ловушки
+
+    public int trapAt(BlockPos button) {
+        for (int i = 0; i < map.traps.size(); i++) if (MurderWorld.world(map, map.traps.get(i).button()).equals(button)) return i;
+        return -1;
+    }
+
+    public boolean trapReady(int i) {
+        return ticks >= trapReadyAt.getOrDefault(i, 0);
+    }
+
+    /** Мировые координаты кнопки ловушки. */
+    public Vec3 trapButton(int i) {
+        return Vec3.atCenterOf(MurderWorld.world(map, map.traps.get(i).button()));
+    }
+
+    /** Кто сейчас внутри области ловушки. */
+    public List<MurderParticipant> inTrap(int i) {
+        MurderMap.Trap t = map.traps.get(i);
+        List<MurderParticipant> out = new ArrayList<>();
+        for (MurderParticipant p : participants.values()) {
+            LivingEntity b = body(p);
+            if (b != null && t.contains(MurderWorld.local(map, b.blockPosition()))) out.add(p);
+        }
+        return out;
+    }
+
+    /** Нажать ловушку. false — ещё перезаряжается. */
+    public boolean triggerTrap(int i, MurderParticipant by) {
+        if (phase != Phase.RUNNING || !trapReady(i)) return false;
+        MurderMap.Trap t = map.traps.get(i);
+        trapReadyAt.put(i, ticks + Balance.TRAP_COOLDOWN);
+        stats.traps++;
+        BlockPos btn = MurderWorld.world(map, t.button());
+        level.playSound(null, btn, SoundEvents.STONE_BUTTON_CLICK_ON, SoundSource.BLOCKS, 1f, 1f);
+        for (MurderParticipant p : inTrap(i)) {
+            LivingEntity b = body(p);
+            if (b == null) continue;
+            switch (t.kind()) {
+                case "dark" -> {
+                    b.addEffect(new MobEffectInstance(MobEffects.DARKNESS, Balance.TRAP_DARK, 0, false, false));
+                    b.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 40, 0, false, false));
+                }
+                case "slow" -> b.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, Balance.TRAP_SLOW, 3, false, true));
+                default -> b.addEffect(new MobEffectInstance(MobEffects.GLOWING, Balance.TRAP_GLOW, 0, false, false));
+            }
+            ServerPlayer sp = player(p);
+            if (sp != null) Msg.bar(sp, "§c⚠ Ловушка: §f" + t.name());
+        }
+        switch (t.kind()) {
+            case "dark" -> level.playSound(null, btn, SoundEvents.BEACON_DEACTIVATE, SoundSource.BLOCKS, 1f, 0.7f);
+            case "slow" -> level.playSound(null, btn, SoundEvents.HONEY_BLOCK_SLIDE, SoundSource.BLOCKS, 1.2f, 0.8f);
+            default -> level.playSound(null, btn, SoundEvents.BELL_BLOCK, SoundSource.BLOCKS, 1.5f, 1.2f);
+        }
+        return true;
     }
 
     public void openSecret(int i, int duration) {

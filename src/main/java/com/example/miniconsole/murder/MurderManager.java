@@ -227,14 +227,16 @@ public final class MurderManager {
     }
 
     /** Раунд из одних ботов (для автотеста). */
-    public String startBotMatch(Mode mode, int count, MurderDifficulty diff) {
+    public String startBotMatch(Mode mode, int count, MurderDifficulty diff, String mapPath) {
         if (match != null) return "match running";
         List<MurderMap> maps = MurderMap.Registry.all();
         if (maps.isEmpty()) return "no maps";
+        MurderMap map = maps.get(0);
+        for (MurderMap mm : maps) if (mm.id.getPath().equals(mapPath)) map = mm;
         ServerLevel arena = MurderWorld.level(server);
         if (arena == null) return "no arena";
-        if (!prepare(arena, maps.get(0))) return "no structure";
-        MurderMatch m = new MurderMatch(server, arena, maps.get(0), mode, diff);
+        if (!prepare(arena, map)) return "no structure";
+        MurderMatch m = new MurderMatch(server, arena, map, mode, diff);
         addBots(m, count);
         match = m;
         m.start(List.of());

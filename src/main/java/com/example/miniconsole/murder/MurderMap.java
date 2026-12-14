@@ -30,12 +30,21 @@ public final class MurderMap {
 
     public record Secret(String name, BlockPos lever, List<BlockPos> blocks, String block) {}
 
+    /** Ловушка: кнопка на стене; всех в области накрывает эффект (dark — темнота, slow — липкий пол, glow — тревога). */
+    public record Trap(String name, String kind, BlockPos button, BlockPos min, BlockPos max) {
+        public boolean contains(BlockPos local) {
+            return local.getX() >= min.getX() && local.getX() <= max.getX() && local.getY() >= min.getY() && local.getY() <= max.getY()
+                    && local.getZ() >= min.getZ() && local.getZ() <= max.getZ();
+        }
+    }
+
     public final ResourceLocation id;
     public final String name;
     public final int sizeX, sizeY, sizeZ;
     public final List<Vec3> spawns = new ArrayList<>(), gold = new ArrayList<>(), hide = new ArrayList<>(), waypoints = new ArrayList<>();
     public final List<Gate> gates = new ArrayList<>();
     public final List<Secret> secrets = new ArrayList<>();
+    public final List<Trap> traps = new ArrayList<>();
 
     private MurderMap(ResourceLocation id, JsonObject j) {
         this.id = id;
@@ -51,6 +60,11 @@ public final class MurderMap {
         if (j.has("gates")) for (JsonElement e : j.getAsJsonArray("gates")) {
             JsonObject o = e.getAsJsonObject();
             gates.add(new Gate(o.get("name").getAsString(), positions(o.getAsJsonArray("blocks"))));
+        }
+        if (j.has("traps")) for (JsonElement e : j.getAsJsonArray("traps")) {
+            JsonObject o = e.getAsJsonObject();
+            traps.add(new Trap(o.get("name").getAsString(), o.get("kind").getAsString(), pos(o.getAsJsonArray("button")),
+                    pos(o.getAsJsonArray("min")), pos(o.getAsJsonArray("max"))));
         }
         if (j.has("secrets")) for (JsonElement e : j.getAsJsonArray("secrets")) {
             JsonObject o = e.getAsJsonObject();

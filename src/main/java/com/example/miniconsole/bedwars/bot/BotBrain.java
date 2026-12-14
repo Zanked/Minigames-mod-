@@ -196,7 +196,7 @@ public final class BotBrain {
      */
     private void watchdog() {
         if (bot.position().distanceTo(progressPos) > 1.2) progress();
-        boolean stationary = goal == Goal.COLLECT || (goal == Goal.DIAMONDS && stayTicks > 0) || goal == Goal.DEFEND
+        boolean stationary = goal == Goal.COLLECT || ((goal == Goal.DIAMONDS || goal == Goal.MID) && stayTicks > 0) || goal == Goal.DEFEND
                 || goal == Goal.HELP || useTicks > 0;
         if (stationary) {
             progressTick = Math.max(progressTick, age - 100);
@@ -246,19 +246,33 @@ public final class BotBrain {
         double nearestD = 999;
         int nearBed = 0;
         boolean ranged = (s.bowTier > 0 && s.arrows > 0) || s.fireballs > 0;
+        long now = level.getGameTime();
         for (Participant p : m.all()) {
             if (p.team == me.team) continue;
             LivingEntity e = m.body(p);
             if (e == null) continue;
-            if (e.position().distanceTo(bed) < Balance.BASE_RADIUS) nearBed++;
+            boolean seen = perceives(e);
+            if (seen) t.sightings.put(p.id, new MatchTeam.Sighting(e.getX(), e.getY(), e.getZ(), now));
+            // о врагах у кровати знаем, только если их кто-то из команды заметил недавно
+            MatchTeam.Sighting known = t.sightings.get(p.id);
+            boolean fresh = known != null && now - known.tick() < 60;
+            if (fresh && known.pos().distanceTo(bed) < Balance.BASE_RADIUS) nearBed++;
+            if (!seen) continue;
             double d = bot.distanceTo(e);
-            if (e.hasEffect(MobEffects.INVISIBILITY) && d > 4) continue;
             if (e == unreachable && age < unreachableUntil && !ranged) continue;
             if (d < nearestD) {
                 nearestD = d;
                 nearest = e;
             }
         }
+        if (nearBed > 0) {
+            if (now - t.bedThreatTick > 400) m.chat.say(me, Topic.SPOTTED, 0.4, false);
+            t.bedThreatTick = now;
+        }
+        s.bedThreatRecent = now - t.bedThreatTick < 1200;
+        s.teamRush = t.rushTarget != null && now < t.rushUntil && t.rushTarget.bedAlive && !t.rushTarget.eliminated;
+        Vec3 mid = nearestEmerald();
+        s.midDist = mid == null ? 999 : bot.position().distanceTo(mid);
         LivingEntity hurtBy = bot.getLastHurtByMob();
         Participant hp = hurtBy == null ? null : m.participant(hurtBy);
         if (hurtBy != null && hurtBy.isAlive() && hp != null && hp.team != me.team
@@ -321,6 +335,42 @@ public final class BotBrain {
             if (e.getValue() > bestScore) {
                 bestScore = e.getValue();
                 best = e.getKey();
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Видит ли бот врага как живой игрок: дальность, угол обзора, прямая видимость.
+     * Присевший (шифт) за укрытием не виден и не слышен; бегущего рядом слышно и за спиной.
+     */
+    private boolean perceives(LivingEntity e) {
+        double d = bot.distanceTo(e);
+        boolean sneaking = e.isCrouching();
+        if (e.hasEffect(MobEffects.INVISIBILITY)) return d < (sneaking ? 1.5 : 3.5);
+        boolean hurtByIt = e == bot.getLastHurtByMob() && bot.tickCount - bot.getLastHurtByMobTimestamp() < 60;
+        if (hurtByIt) return true;
+        double range = diff.viewDistance * (sneaking ? 0.35 : 1.0);
+        if (d > range) return false;
+        // шаги: не присевшего слышно и за спиной
+        if (!sneaking && d < diff.hearing) return true;
+        Vec3 look = bot.getViewVector(1f);
+        Vec3 to = e.getEyePosition().subtract(bot.getEyePosition());
+        if (to.lengthSqr() > 1e-4 && look.dot(to.normalize()) < diff.fovCos) return false;
+        if (!bot.hasLineOfSight(e)) return false;
+        // присевшего у края или за блоком видно хуже: заметить можно не сразу
+        return !sneaking || d < 4 || rng.nextFloat() < 0.35f;
+    }
+
+    private Vec3 nearestEmerald() {
+        Vec3 best = null;
+        double bestD = Double.MAX_VALUE;
+        for (Vec3 v : m.map.emeraldGens) {
+            Vec3 w = ArenaWorld.world(m.map, v);
+            double d = w.distanceTo(bot.position());
+            if (d < bestD) {
+                bestD = d;
+                best = w;
             }
         }
         return best;
@@ -420,6 +470,24 @@ public final class BotBrain {
                     if (++stayTicks > 900 || s.money(Currency.DIAMOND) >= diamondGoal()) {
                         stayTicks = 0;
                         if (me.order == BotState.Order.DIAMONDS) me.order = BotState.Order.NONE;
+                        thinkTimer = 0;
+                    }
+                }
+            }
+            case MID -> {
+                Vec3 g = nearestEmerald();
+                if (g == null) {
+                    thinkTimer = 0;
+                    return;
+                }
+                // не стоять прямо на генераторе — рядом, по-разному у разных ботов
+                Vec3 spot = g.add(Math.cos(approachAngle) * 1.6, 0, Math.sin(approachAngle) * 1.6);
+                if (goTo(spot, 1.2, 1.3)) {
+                    idle(true);
+                    if (++stayTicks > 500 + rng.nextInt(200) || s.money(Currency.EMERALD) >= 8) {
+                        stayTicks = 0;
+                        bannedGoal = Goal.MID;
+                        bannedUntil = age + 1200;
                         thinkTimer = 0;
                     }
                 }
@@ -532,6 +600,7 @@ public final class BotBrain {
             repathTimer = 25 + rng.nextInt(15);
             Path path = nav.createPath(BlockPos.containing(dest), 1);
             if (path != null && path.canReach()) nav.moveTo(path, speed);
+            else if (path != null && partialHelps(path, dest)) nav.moveTo(path, speed); // по уже готовому мосту
             else if (!startBridge(dest) && path != null) nav.moveTo(path, speed);
         }
         // спринт-прыжки по твёрдой земле на длинной дистанции — как живой игрок
@@ -542,6 +611,17 @@ public final class BotBrain {
             bot.getJumpControl().jump();
         }
         return false;
+    }
+
+    /** Недостроенный путь всё равно ведёт заметно ближе к цели (чужой или старый мост) — сначала пройти по нему. */
+    private boolean partialHelps(Path path, Vec3 dest) {
+        if (path.getNodeCount() < 3) return false;
+        BlockPos end = path.getTarget();
+        var last = path.getEndNode();
+        if (last == null) return false;
+        double now = horiz(bot.position(), dest);
+        double after = Math.sqrt(Math.pow(last.x + 0.5 - dest.x, 2) + Math.pow(last.z + 0.5 - dest.z, 2));
+        return end != null && now - after > 5;
     }
 
     private boolean onPlacedBlock() {
@@ -842,8 +922,8 @@ public final class BotBrain {
         bot.getLookControl().setLookAt(c.x, c.y, c.z);
         boolean inner = defenseInner.contains(cell);
         bot.hold(new ItemStack(inner ? me.team.woolItem : s.endStone > 0 ? Items.END_STONE : Items.OAK_PLANKS));
-        if (++buildTimer < Math.max(3, diff.bridgeTicksPerBlock * 2 / 3)) return;
-        buildTimer = 0;
+        if (++buildTimer < diff.bridgeTicksPerBlock) return;
+        buildTimer = rng.nextFloat() < 0.15f ? -15 - rng.nextInt(20) : -rng.nextInt(4); // иногда отвлекается
         if (!placeBlock(cell, inner ? Material.INNER : Material.OUTER, false)) {
             buildTimer = -10;
             // клетку занял кто-то другой — поставим её позже, сначала остальные
@@ -862,13 +942,33 @@ public final class BotBrain {
     private LivingEntity intruder(MatchTeam t) {
         Vec3 bed = t.bedCenter();
         if (alarmTarget != null && alarmTarget.isAlive() && alarmTarget.position().distanceTo(bed) < Balance.BASE_RADIUS + 4) return alarmTarget;
-        return nearestEnemyTo(bed, Balance.BASE_RADIUS + 4);
+        LivingEntity e = nearestEnemyTo(bed, Balance.BASE_RADIUS + 4);
+        if (e == null) return null;
+        Participant ep = m.participant(e);
+        MatchTeam.Sighting sg = ep == null ? null : t.sightings.get(ep.id);
+        boolean known = perceives(e) || sg != null && level.getGameTime() - sg.tick() < 60;
+        return known ? e : null;
     }
 
     // ============================================================ атака кровати
 
     private void attackBed() {
-        if (rushTarget == null || !rushTarget.bedAlive || rushTarget.eliminated) rushTarget = pickRushTarget();
+        MatchTeam home = team();
+        long now = level.getGameTime();
+        if (home.rushTarget != null && now < home.rushUntil && home.rushTarget.bedAlive && !home.rushTarget.eliminated) {
+            rushTarget = home.rushTarget;
+        }
+        if (rushTarget == null || !rushTarget.bedAlive || rushTarget.eliminated) {
+            rushTarget = pickRushTarget();
+            // позвать ботов-тиммейтов в совместную атаку (иногда идут в одиночку)
+            int mates = 0;
+            for (Participant p : home.members) if (p != me && p.bot && p.alive()) mates++;
+            if (rushTarget != null && mates > 0 && now >= home.rushUntil && rng.nextDouble() < 0.55) {
+                home.rushTarget = rushTarget;
+                home.rushUntil = now + 1200;
+                m.chat.say(me, Topic.TEAM_PUSH, 0.8, true);
+            }
+        }
         if (rushTarget == null) {
             if (me.order == BotState.Order.RUSH) me.order = BotState.Order.NONE;
             thinkTimer = 0;
@@ -877,6 +977,15 @@ public final class BotBrain {
         MatchTeam t = rushTarget;
         Vec3 bed = t.bedCenter();
         double d = bot.getEyePosition().distanceTo(bed);
+        if (home.rushTarget == t && now < home.rushUntil - 900 && bot.position().distanceTo(home.spawn) < 22) {
+            // сбор: подождать тиммейтов у края своей базы, смотря на цель
+            Vec3 edge = home.spawn.add(bed.subtract(home.spawn).multiply(1, 0, 1).normalize().scale(9));
+            if (goTo(new Vec3(edge.x, m.surfaceY + 1, edge.z), 1.1, 2.0)) {
+                idle(true);
+                progress();
+            }
+            return;
+        }
         if (d > 4.4) {
             Vec3 dir = new Vec3(Math.cos(approachAngle), 0, Math.sin(approachAngle));
             Vec3 toBot = bot.position().subtract(bed).multiply(1, 0, 1);
@@ -950,26 +1059,53 @@ public final class BotBrain {
 
     // ============================================================ охота и бой
 
+    /**
+     * Охота без «волхаков»: бот идёт туда, где врага последний раз видел он или тиммейты.
+     * Не знает, где враги, — идёт к их базе, как живой игрок.
+     */
     private void hunt() {
-        LivingEntity best = null;
+        if (target != null && target.isAlive() && bot.distanceTo(target) < 12) {
+            combat(target);
+            return;
+        }
+        MatchTeam t = team();
+        long now = level.getGameTime();
+        Vec3 best = null;
+        java.util.UUID bestId = null;
         double bestD = Double.MAX_VALUE;
         for (Participant p : m.all()) {
-            if (p.team == me.team) continue;
-            LivingEntity e = m.body(p);
-            if (e == null || (e == unreachable && age < unreachableUntil)) continue;
-            double d = bot.distanceTo(e);
-            if (e.getHealth() < 8) d -= 10;
+            if (p.team == me.team || !p.alive()) continue;
+            MatchTeam.Sighting sg = t.sightings.get(p.id);
+            if (sg == null || now - sg.tick() > 600) continue;
+            double d = bot.position().distanceTo(sg.pos()) + (now - sg.tick()) / 20.0;
             if (d < bestD) {
                 bestD = d;
-                best = e;
+                best = sg.pos();
+                bestId = p.id;
             }
         }
         if (best == null) {
-            thinkTimer = 0;
-            return;
+            MatchTeam enemy = null;
+            double ed = Double.MAX_VALUE;
+            for (MatchTeam o : m.activeTeams()) {
+                if (o.color == me.team || o.eliminated) continue;
+                double d = bot.position().distanceTo(o.spawn) + (o.color.ordinal() == Math.floorMod(me.id.hashCode(), 4) ? -15 : 0);
+                if (d < ed) {
+                    ed = d;
+                    enemy = o;
+                }
+            }
+            if (enemy == null) {
+                thinkTimer = 0;
+                return;
+            }
+            best = enemy.spawn;
         }
-        if (bot.distanceTo(best) < 10 && bot.hasLineOfSight(best)) combat(best);
-        else goTo(best.position(), 1.25, 2.0);
+        if (goTo(best, 1.25, 2.5)) {
+            if (bestId != null) t.sightings.remove(bestId); // пришли — никого, забываем
+            idle(true);
+            thinkTimer = Math.min(thinkTimer, 5);
+        }
     }
 
     private void combat(LivingEntity t) {
@@ -1115,6 +1251,7 @@ public final class BotBrain {
             return;
         }
         if (bot.getDeltaMovement().y > -0.15 || bot.fallDistance < 0.8f) return;
+        if (bot.fallDistance > 3.5f) return; // поздно: человек тоже не успеет
         BlockPos feet = bot.blockPosition();
         for (int i = 1; i <= 5; i++) if (!level.getBlockState(feet.below(i)).isAir()) return;
         if (!clutchDecided) {
@@ -1131,6 +1268,7 @@ public final class BotBrain {
             int by = Mth.floor(bot.getY()) - 1;
             if (bot.getY() - (by + 1) < 0.15) by--;
             BlockPos under = new BlockPos(Mth.floor(bot.getX()), by, Mth.floor(bot.getZ()));
+            if (!touchesSolid(under)) return; // в воздухе блок не к чему приставить
             if (placeBlock(under, Material.BRIDGE, true)) {
                 clutchWill = false;
                 m.stats.clutches++;
@@ -1149,6 +1287,14 @@ public final class BotBrain {
             bot.swing(InteractionHand.MAIN_HAND, true);
             clutchWill = false;
         }
+    }
+
+    private boolean touchesSolid(BlockPos p) {
+        for (var d : net.minecraft.core.Direction.values()) {
+            BlockState st = level.getBlockState(p.relative(d));
+            if (!st.isAir() && !st.canBeReplaced()) return true;
+        }
+        return false;
     }
 
     /** Еда/питьё с настоящей анимацией: ванильное использование предмета сам применит эффекты. */

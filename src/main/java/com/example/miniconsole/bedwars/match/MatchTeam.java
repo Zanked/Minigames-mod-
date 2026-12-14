@@ -23,6 +23,18 @@ public final class MatchTeam {
     public boolean bedAlive = true;
     public BlockPos chestPos;                 // сундук команды у спавна
     public boolean eliminated;
+    /** Что команда знает о врагах: последняя замеченная позиция и момент (тик мира). Боты делятся увиденным. */
+    public final Map<java.util.UUID, Sighting> sightings = new java.util.HashMap<>();
+    /** Совместная атака: цель и до какого тика действует план. */
+    public MatchTeam rushTarget;
+    public long rushUntil;
+    public long bedThreatTick = -100000;
+
+    public record Sighting(double x, double y, double z, long tick) {
+        public net.minecraft.world.phys.Vec3 pos() {
+            return new net.minecraft.world.phys.Vec3(x, y, z);
+        }
+    }
     public final Map<Upgrade, Integer> upgrades = new EnumMap<>(Upgrade.class);
 
     // генератор базы (счётчики тиков)

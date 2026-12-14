@@ -22,8 +22,9 @@ public final class MurderAutoTest {
 
     private static final Logger LOG = LogUtils.getLogger();
     private static final boolean ENABLED = "murder".equals(System.getProperty("miniconsole.autotest"));
-    private static final Mode[] MODES = {Mode.CLASSIC, Mode.DOUBLE_UP, Mode.INFECTION};
-    private static final int[] SIZES = {10, 12, 10};
+    private static final Mode[] MODES = {Mode.CLASSIC, Mode.DOUBLE_UP, Mode.INFECTION, Mode.CLASSIC};
+    private static final int[] SIZES = {12, 12, 10, 10};
+    private static final String[] MAPS = {"town", "town", "town", "mansion"};
     private static int ticks, round = -1, roundTicks;
     private static boolean done;
     public static int errors;
@@ -45,7 +46,7 @@ public final class MurderAutoTest {
                 server.halt(false);
                 return;
             }
-            String err = mm.startBotMatch(MODES[round], SIZES[round], MurderDifficulty.values()[round % 3 == 0 ? 1 : 2]);
+            String err = mm.startBotMatch(MODES[round], SIZES[round], MurderDifficulty.values()[round % 3 == 0 ? 1 : 2], MAPS[round]);
             if (err != null) {
                 errors++;
                 LOG.error("MMTEST ERROR cannot start: {}", err);
@@ -55,7 +56,7 @@ public final class MurderAutoTest {
             }
             roundTicks = 0;
             server.tickRateManager().requestGameToSprint(20 * 60 * 6);
-            LOG.info("MMTEST START round={} mode={} bots={}", round, MODES[round], SIZES[round]);
+            LOG.info("MMTEST START round={} mode={} map={} bots={}", round, MODES[round], MAPS[round], SIZES[round]);
             return;
         }
         roundTicks++;
@@ -71,9 +72,9 @@ public final class MurderAutoTest {
         int entities = 0;
         for (Entity ignored : m.level.getAllEntities()) entities++;
         MurderMatch.Stats s = m.stats;
-        LOG.info("MMTEST t={}s phase={} outcome={} good={} bad={} kills={} throws={}/{} arrows={}/{} penalties={} gold={} bodies={} accuse={} infect={} events={} corpses={} entities={} tickMs={}",
+        LOG.info("MMTEST t={}s phase={} outcome={} good={} bad={} kills={} throws={}/{} arrows={}/{} penalties={} gold={} bodies={} accuse={} infect={} events={} traps={} corpses={} entities={} tickMs={}",
                 m.ticks() / 20, m.phase(), m.outcome(), m.aliveGood(), m.aliveBad(), s.kills, s.throwKills, s.throwsMade,
-                s.arrowHits, s.arrows, s.penalties, s.gold, s.bodiesFound, s.accusations, s.infections, s.events, m.corpses.size(), entities,
+                s.arrowHits, s.arrows, s.penalties, s.gold, s.bodiesFound, s.accusations, s.infections, s.events, s.traps, m.corpses.size(), entities,
                 String.format(java.util.Locale.ROOT, "%.2f", server.getAverageTickTimeNanos() / 1_000_000.0));
         for (MurderParticipant p : m.participants.values()) {
             MurderBot b = m.botBody(p);

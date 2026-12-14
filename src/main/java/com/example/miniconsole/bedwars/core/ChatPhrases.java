@@ -15,7 +15,7 @@ public final class ChatPhrases {
 
     public enum Topic {
         START, WE_BROKE_BED, OUR_BED_LOST, FINAL_KILL, KILL, DIED, DIED_VOID, CLUTCH_SAVE,
-        WIN, LOSE, GG_REPLY, GREET_REPLY, BOT_ACCUSED, ORDER_OK, HELP_OK, IDLE, TAUNT, NEED_HELP, DIAMONDS_OK
+        WIN, LOSE, GG_REPLY, GREET_REPLY, BOT_ACCUSED, ORDER_OK, HELP_OK, IDLE, TAUNT, NEED_HELP, DIAMONDS_OK, TEAM_PUSH, SPOTTED
     }
 
     /** Пара «по-русски / по-английски». */
@@ -61,6 +61,10 @@ public final class ChatPhrases {
         add(Topic.NEED_HELP, "помогите на базе!", "help at base!", "у нас враг у кровати", "enemy at our bed",
                 "деф деф", "def def");
         add(Topic.DIAMONDS_OK, "иду за алмазами", "getting diamonds", "ок алмазы", "ok diamonds");
+        add(Topic.TEAM_PUSH, "го все вместе в атаку", "lets all push", "пушим вместе", "push together",
+                "собираемся и идём", "group up and go", "кто со мной на кровать?", "who comes with me?");
+        add(Topic.SPOTTED, "враг на мосту", "enemy on bridge", "к нам кто-то идёт", "someone is coming",
+                "вижу врага", "i see one", "осторожно, сзади", "watch behind");
     }
 
     public static List<Line> all(Topic t) {

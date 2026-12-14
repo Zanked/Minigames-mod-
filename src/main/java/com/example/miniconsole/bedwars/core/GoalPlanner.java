@@ -21,7 +21,8 @@ public final class GoalPlanner {
         DIAMONDS,    // сходить за алмазами
         ATTACK_BED,  // идти ломать чужую кровать
         HUNT,        // искать и добивать врагов
-        HELP         // бежать к тиммейту, который позвал на помощь
+        HELP,        // бежать к тиммейту, который позвал на помощь
+        MID          // центр карты: изумруды и драки
     }
 
     public static Map<Goal, Double> score(BotState s, boolean canBuyItem, boolean canBuyUpgrade, Goal current) {
@@ -47,6 +48,7 @@ public final class GoalPlanner {
         double fortify = 0;
         if (s.ownBedAlive && s.defenseMissing > 0 && s.blocks() >= 4) {
             fortify = r == BotRole.DEFENDER ? 70 : (early ? 25 : 10);
+            if (s.bedThreatRecent) fortify += 35; // к нам уже лезли — застраиваемся
         }
         m.put(Goal.FORTIFY, fortify);
 
@@ -68,7 +70,7 @@ public final class GoalPlanner {
         // алмазы
         double diamonds = 0;
         if (s.blocks() >= 16 && s.second > 45) {
-            diamonds = r == BotRole.ECONOMIST ? 60 : (r == BotRole.DEFENDER ? 5 : 22);
+            diamonds = r == BotRole.ECONOMIST ? 60 : (r == BotRole.DEFENDER ? (s.defenseMissing == 0 ? 30 : 5) : 22);
             diamonds -= Math.min(20, s.diamondIslandDist / 4);
         }
         m.put(Goal.DIAMONDS, diamonds);
@@ -80,14 +82,29 @@ public final class GoalPlanner {
                 case RUSHER -> 68;
                 case HUNTER -> 40;
                 case ECONOMIST -> s.second > 600 ? 35 : 15;
-                case DEFENDER -> s.ownBedAlive ? 8 : 50;
+                case DEFENDER -> s.ownBedAlive ? (s.second > 360 && s.armorTier >= 1 ? 32 : 8) : 50;
             };
+            if (s.teamRush && s.blocks() >= 12) attack += 45; // идём всей командой
             // чем дольше матч, тем агрессивнее (никто не сидит на базе до конца)
             if (s.second > 600) attack += Math.min(40, (s.second - 600) / 15.0);
             if (!s.ownBedAlive) attack += 15;             // терять нечего
             if (s.armorTier == 0 && s.second > 240) attack -= 15; // без брони лезть рано
         }
         m.put(Goal.ATTACK_BED, attack);
+
+        // центр: изумруды, там же самые жаркие драки
+        double mid = 0;
+        if (s.blocks() >= 16 && s.second > 150 && s.midDist < 900) {
+            mid = switch (r) {
+                case ECONOMIST -> 50;
+                case HUNTER -> 40;
+                case DEFENDER -> s.defenseMissing == 0 ? 26 : 0;
+                case RUSHER -> 14;
+            };
+            mid -= Math.min(15, s.midDist / 6);
+            if (s.armorTier == 0) mid -= 15;
+        }
+        m.put(Goal.MID, mid);
 
         // охота: когда кроватей у врагов нет, или бот — охотник
         double hunt = s.aliveEnemyTeams > 0 ? (s.enemyBedsAlive ? (r == BotRole.HUNTER ? 45 : 12) : 65) : 0;

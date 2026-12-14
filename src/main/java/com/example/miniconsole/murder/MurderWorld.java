@@ -29,7 +29,7 @@ public final class MurderWorld {
     public static final ResourceKey<Level> KEY =
             ResourceKey.create(Registries.DIMENSION, ResourceLocation.fromNamespaceAndPath(MiniConsole.MODID, "murder_arena"));
     public static final int BASE_Y = 64;
-    private static final int RADIUS = 48;
+    private static final int RADIUS = 64; // карты до 128x128
 
     public static ServerLevel level(MinecraftServer server) {
         return server.getLevel(KEY);
@@ -50,6 +50,10 @@ public final class MurderWorld {
 
     public static BlockPos world(MurderMap m, BlockPos local) {
         return local.offset(origin(m));
+    }
+
+    public static BlockPos local(MurderMap m, BlockPos world) {
+        return world.subtract(origin(m));
     }
 
     public static void forceChunks(ServerLevel level, boolean forced) {
