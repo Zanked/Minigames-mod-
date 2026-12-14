@@ -3,7 +3,5 @@
   "block.miniconsole.tv_yellow": "Yellow TV with Console",
   "block.miniconsole.tv_mint": "Mint TV with Console",
   "block.miniconsole.tv_pink": "Pink TV with Console",
-  "block.miniconsole.tv_blue": "Blue TV with Console",
-  "entity.miniconsole.bot": "Bot",
-  "entity.miniconsole.murder_bot": "Player"
+  "block.miniconsole.tv_blue": "Blue TV with Console"
 }

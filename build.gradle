@@ -61,8 +61,6 @@ neoForge {
         server {
             server()
             programArgument '--nogui'
-            // gradlew runServer -Pautotest=true — матч ботов в ускоренном времени (см. AutoTest)
-            systemProperty 'miniconsole.autotest', (project.findProperty('autotest') ?: 'false').toString()
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
@@ -190,18 +188,4 @@ idea {
         downloadSources = true
         downloadJavadoc = true
     }
-}
-
-// Тесты логики BedWars — обычная программа без JUnit (CoreTests.main), запускается в `gradlew check`/`build`.
-tasks.named('test', Test) {
-    failOnNoDiscoveredTests = false
-}
-tasks.register('logicTests', JavaExec) {
-    group = 'verification'
-    description = 'Runs the pure-logic BedWars tests'
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.example.miniconsole.bedwars.core.CoreTests'
-}
-tasks.named('check') {
-    dependsOn 'logicTests'
 }

@@ -1,6 +1,5 @@
 package com.example.miniconsole;
 
-import com.example.miniconsole.bedwars.bot.BotRegistry;
 import com.example.miniconsole.block.ModBlocks;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -11,7 +10,5 @@ public class MiniConsole {
 
     public MiniConsole(IEventBus modBus) {
         ModBlocks.register(modBus);
-        BotRegistry.register(modBus);
-        com.example.miniconsole.murder.bot.MurderRegistry.register(modBus);
     }
 }
