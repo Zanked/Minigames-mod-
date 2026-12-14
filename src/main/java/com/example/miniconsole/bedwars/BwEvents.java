@@ -224,7 +224,17 @@ public final class BwEvents {
     @SubscribeEvent
     public static void onImpact(ProjectileImpactEvent e) {
         Projectile proj = e.getProjectile();
-        if (!(proj instanceof LargeFireball fb) || !ArenaWorld.isArena(proj.level())) return;
+        if (!ArenaWorld.isArena(proj.level())) return;
+        // стрела бота по игроку: свой урон, который не обнуляется на Мирной сложности
+        if (proj instanceof net.minecraft.world.entity.projectile.AbstractArrow a
+                && a.getOwner() instanceof com.example.miniconsole.bedwars.bot.BotEntity owner
+                && e.getRayTraceResult() instanceof net.minecraft.world.phys.EntityHitResult hit
+                && hit.getEntity() instanceof ServerPlayer target) {
+            e.setCanceled(true);
+            com.example.miniconsole.bedwars.bot.BotDamage.arrowHit(a, target, owner);
+            return;
+        }
+        if (!(proj instanceof LargeFireball fb)) return;
         e.setCanceled(true);
         Vec3 at = e.getRayTraceResult().getLocation();
         proj.level().explode(fb, at.x, at.y, at.z, Balance.FIREBALL_POWER, false, Level.ExplosionInteraction.TNT);

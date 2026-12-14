@@ -157,7 +157,7 @@ public class BotEntity extends PathfinderMob {
         if (s.level(Upgrade.SHARPNESS) > 0) dmg += 1f;
         if (crit) dmg *= 1.5f;
         swing(InteractionHand.MAIN_HAND, true);
-        boolean hit = target.hurt(damageSources().mobAttack(this), dmg);
+        boolean hit = target.hurt(BotDamage.melee(this), dmg);
         if (hit && sprintHit) {
             double yaw = Math.toRadians(getYRot());
             target.knockback(0.45, Math.sin(yaw), -Math.cos(yaw));

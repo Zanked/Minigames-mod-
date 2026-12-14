@@ -115,6 +115,19 @@ public final class MurderEvents {
 
     @SubscribeEvent
     public static void onImpact(ProjectileImpactEvent e) {
+        // стрелы решаем при попадании, а не через урон: на Мирной сложности урон по игроку не доходит до событий
+        if (e.getProjectile() instanceof AbstractArrow a && MurderWorld.isArena(a.level())
+                && e.getRayTraceResult() instanceof EntityHitResult hit) {
+            MurderMatch m = match(a.level());
+            if (m == null) return;
+            MurderParticipant victim = m.participant(hit.getEntity());
+            if (victim == null) return;
+            MurderParticipant shooter = m.participant(a.getOwner());
+            e.setCanceled(true);
+            a.discard();
+            if (shooter != victim && m.phase() == MurderMatch.Phase.RUNNING) m.arrowHit(shooter, victim);
+            return;
+        }
         if (!(e.getProjectile() instanceof Snowball s) || !s.getTags().contains("mm_sword")) return;
         MurderMatch m = match(s.level());
         if (m == null) return;
