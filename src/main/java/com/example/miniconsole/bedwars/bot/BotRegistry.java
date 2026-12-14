@@ -12,7 +12,7 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 /** Регистрация сущности бота и её атрибутов. */
-@EventBusSubscriber(modid = MiniConsole.MODID, bus = EventBusSubscriber.Bus.MOD)
+@EventBusSubscriber(modid = MiniConsole.MODID)
 public final class BotRegistry {
     private BotRegistry() {}
 

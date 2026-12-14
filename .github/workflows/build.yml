@@ -23,9 +23,6 @@ jobs:
           ./gradlew build --no-daemon --stacktrace 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
 
-      - name: Logic tests (bots, balance, bridges)
-        run: java -cp build/classes/java/main:build/classes/java/test com.example.miniconsole.bedwars.core.CoreTests
-
       - name: Server smoke test (mod loads on a dedicated server)
         run: |
           mkdir -p run

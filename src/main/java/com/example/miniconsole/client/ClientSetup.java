@@ -16,7 +16,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 
 /** Клиент: бот рисуется моделью игрока с ванильными скинами и бронёй. */
-@EventBusSubscriber(modid = MiniConsole.MODID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
+@EventBusSubscriber(modid = MiniConsole.MODID, value = Dist.CLIENT)
 public final class ClientSetup {
     private ClientSetup() {}
 
