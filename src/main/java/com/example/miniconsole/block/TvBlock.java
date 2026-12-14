@@ -65,8 +65,8 @@ public class TvBlock extends HorizontalDirectionalBlock {
     /** ПКМ по телевизору — сесть за приставку (лобби BedWars). */
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-        if (!level.isClientSide && player instanceof ServerPlayer sp && MatchManager.get() != null) {
-            MatchManager.get().onTvUse(sp, pos);
+        if (!level.isClientSide && player instanceof ServerPlayer sp) {
+            com.example.miniconsole.console.ConsoleHub.open(sp, pos);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

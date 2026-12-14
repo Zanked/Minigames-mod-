@@ -49,6 +49,14 @@ jobs:
           ! grep -q "AUTOTEST ERROR" autotest.log
           ! grep -q "match crashed" autotest.log
 
+      - name: Murder Mystery autotest (Classic, Double Up, Infection with bots)
+        run: |
+          rm -rf run/world
+          timeout 1200 ./gradlew runServer -Pautotest=murder --no-daemon > mmtest.log 2>&1 || true
+          grep -E "MMTEST|Murder|Exception|Crash|ERROR" mmtest.log | grep -v DEBUG | grep -vE "^\s+at " | head -n 500 || true
+          grep -q "MMTEST DONE errors=0" mmtest.log
+          ! grep -q "round crashed" mmtest.log
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -58,6 +66,7 @@ jobs:
             build.log
             server.log
             autotest.log
+            mmtest.log
             run/logs/latest.log
 
       - name: Upload jar

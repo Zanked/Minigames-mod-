@@ -12,5 +12,6 @@ public class MiniConsole {
     public MiniConsole(IEventBus modBus) {
         ModBlocks.register(modBus);
         BotRegistry.register(modBus);
+        com.example.miniconsole.murder.bot.MurderRegistry.register(modBus);
     }
 }

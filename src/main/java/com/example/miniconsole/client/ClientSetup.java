@@ -23,11 +23,12 @@ public final class ClientSetup {
     @SubscribeEvent
     public static void renderers(EntityRenderersEvent.RegisterRenderers e) {
         e.registerEntityRenderer(BotRegistry.BOT.get(), BotRenderer::new);
+        e.registerEntityRenderer(com.example.miniconsole.murder.bot.MurderRegistry.BOT.get(), HumanRenderer::new);
     }
 
     public static final class BotRenderer extends HumanoidMobRenderer<BotEntity, PlayerModel<BotEntity>> {
         private static final String[] SKINS = {"steve", "alex", "ari", "efe", "kai", "makena", "noor", "sunny", "zuri"};
-        private static final ResourceLocation[] TEXTURES = new ResourceLocation[SKINS.length];
+        static final ResourceLocation[] TEXTURES = new ResourceLocation[SKINS.length];
 
         static {
             for (int i = 0; i < SKINS.length; i++) {
@@ -63,6 +64,29 @@ public final class ClientSetup {
             // по имени: после возрождения у бота новая сущность, а скин должен остаться тем же
             String key = bot.getCustomName() != null ? bot.getCustomName().getString() : bot.getStringUUID();
             return TEXTURES[Math.floorMod(key.hashCode(), TEXTURES.length)];
+        }
+    }
+
+    /** Любой «человечек»-моб (бот Murder Mystery, тело) — модель игрока, скин по имени. */
+    public static final class HumanRenderer<T extends net.minecraft.world.entity.Mob> extends HumanoidMobRenderer<T, PlayerModel<T>> {
+        public HumanRenderer(EntityRendererProvider.Context ctx) {
+            super(ctx, new PlayerModel<>(ctx.bakeLayer(ModelLayers.PLAYER), false), 0.5f);
+        }
+
+        @Override
+        public void render(T bot, float yaw, float partialTicks, com.mojang.blaze3d.vertex.PoseStack pose,
+                           net.minecraft.client.renderer.MultiBufferSource buffers, int light) {
+            net.minecraft.world.item.ItemStack hand = bot.getMainHandItem();
+            getModel().rightArmPose = bot.isUsingItem() && hand.is(net.minecraft.world.item.Items.BOW)
+                    ? net.minecraft.client.model.HumanoidModel.ArmPose.BOW_AND_ARROW
+                    : hand.isEmpty() ? net.minecraft.client.model.HumanoidModel.ArmPose.EMPTY : net.minecraft.client.model.HumanoidModel.ArmPose.ITEM;
+            super.render(bot, yaw, partialTicks, pose, buffers, light);
+        }
+
+        @Override
+        public ResourceLocation getTextureLocation(T bot) {
+            String key = bot.getCustomName() != null ? bot.getCustomName().getString() : bot.getStringUUID();
+            return BotRenderer.TEXTURES[Math.floorMod(key.hashCode(), BotRenderer.TEXTURES.length)];
         }
     }
 }

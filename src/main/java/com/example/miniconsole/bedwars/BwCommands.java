@@ -29,6 +29,10 @@ public final class BwCommands {
                 .then(Commands.literal("leave").executes(BwCommands::leave))
                 .then(Commands.literal("info").executes(BwCommands::info))
                 .then(Commands.literal("top").executes(BwCommands::top))
+                .then(Commands.literal("mm")
+                        .executes(c -> mmStats(c, c.getSource().getPlayerOrException().getGameProfile().getName()))
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .executes(c -> mmStats(c, StringArgumentType.getString(c, "name")))))
                 .then(Commands.literal("stats")
                         .executes(c -> stats(c, c.getSource().getPlayerOrException().getGameProfile().getName()))
                         .then(Commands.argument("name", StringArgumentType.word())
@@ -47,6 +51,8 @@ public final class BwCommands {
 
     private static int leave(CommandContext<CommandSourceStack> c) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer p = c.getSource().getPlayerOrException();
+        com.example.miniconsole.murder.MurderManager mm = com.example.miniconsole.murder.MurderManager.get();
+        if (mm != null && mm.leave(p)) return 1;
         if (MatchManager.get() != null) MatchManager.get().leave(p);
         return 1;
     }
@@ -80,5 +86,12 @@ public final class BwCommands {
             c.getSource().sendSuccess(() -> Component.literal("§e" + n + ". §f" + s.name + " §7— побед §a" + s.wins + "§7, финалов §b" + s.finals), false);
         }
         return 1;
+    }
+
+    private static int mmStats(CommandContext<CommandSourceStack> c, String name) {
+        var e = com.example.miniconsole.murder.MurderStats.get(c.getSource().getServer()).find(name);
+        String text = e == null ? Msg.PREFIX + "§7Нет статистики Murder Mystery для §f" + name : Msg.PREFIX + e.line();
+        c.getSource().sendSuccess(() -> Component.literal(text), false);
+        return e == null ? 0 : 1;
     }
 }

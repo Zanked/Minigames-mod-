@@ -25,7 +25,8 @@ public final class CoreTests {
         chat();
         orders();
         System.out.println("passed " + passed + ", failed " + failed);
-        if (failed > 0) System.exit(1);
+        int murderFailed = com.example.miniconsole.murder.core.MurderTests.run();
+        if (failed > 0 || murderFailed > 0) System.exit(1);
     }
 
     static void lines() {
