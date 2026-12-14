@@ -28,6 +28,12 @@ public final class Participant {
 
     // счёт
     public int kills, finals, beds, deaths;
+    public int streak;                        // убийств подряд без смерти
+
+    // приказ от тиммейта-человека (только для ботов)
+    public com.example.miniconsole.bedwars.core.BotState.Order order = com.example.miniconsole.bedwars.core.BotState.Order.NONE;
+    public int orderTicks;
+    public UUID helpTarget;
 
     // только для ботов
     public BotRole role;

@@ -78,6 +78,16 @@ public final class Match {
     public final int surfaceY;
     public final Vec3 center;
     public final GameEvents events;
+    public final com.example.miniconsole.bedwars.bot.BotChat chat;
+    /** Счётчики для автотеста и отладки. */
+    public final Stats stats = new Stats();
+
+    public static final class Stats {
+        public int botBlocks, clutches, clutchFails, beds, kills, finals, paths, pathsDenied, fireballs, arrows, purchases;
+    }
+
+    private int pathBudget;
+    private boolean firstBlood;
 
     private Phase phase = Phase.RUNNING;
     private int ticks;
@@ -140,6 +150,21 @@ public final class Match {
                     v -> ArenaWorld.world(map, v), p -> ArenaWorld.world(map, p)));
         }
         this.events = new GameEvents(this);
+        this.chat = new com.example.miniconsole.bedwars.bot.BotChat(this);
+    }
+
+    /**
+     * Бюджет поиска пути: не больше 4 расчётов маршрута за тик на весь матч, чтобы боты не грузили сервер.
+     * Бот, которому не хватило, просто попробует на следующем тике.
+     */
+    public boolean allowPath() {
+        if (pathBudget >= 4) {
+            stats.pathsDenied++;
+            return false;
+        }
+        pathBudget++;
+        stats.paths++;
+        return true;
     }
 
     // =========================================================== запуск
@@ -156,6 +181,7 @@ public final class Match {
                 removeBedBlocks(t);
                 continue;
             }
+            placeTeamChest(t);
             spawnShopkeeper(t.itemShop, t, "§e§lМАГАЗИН", "item", VillagerProfession.ARMORER);
             spawnShopkeeper(t.upgradeShop, t, "§b§lУЛУЧШЕНИЯ", "upgrade", VillagerProfession.LIBRARIAN);
             holograms.add(new Hologram(level, t.generator.add(0, 1.6, 0), t.color.chat + "§lГенератор"));
@@ -166,6 +192,24 @@ public final class Match {
             pt.setSeeFriendlyInvisibles(true);
             pt.setPlayerPrefix(Component.literal(t.color.chat + "[" + t.color.letter + "] "));
         }
+    }
+
+    /** Сундук команды рядом со спавном: враги не могут открыть его, пока команда в игре. */
+    private void placeTeamChest(MatchTeam t) {
+        double yaw = Math.toRadians(t.yaw);
+        double fx = -Math.sin(yaw), fz = Math.cos(yaw);   // взгляд со спавна
+        double sx = -fz, sz = fx;                          // вбок
+        BlockPos pos = BlockPos.containing(t.spawn.x + sx * 2 - fx, t.spawn.y, t.spawn.z + sz * 2 - fz);
+        if (!level.getBlockState(pos).isAir() || level.getBlockState(pos.below()).isAir()) return;
+        level.setBlock(pos, Blocks.CHEST.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.ChestBlock.FACING, net.minecraft.core.Direction.fromYRot(t.yaw).getOpposite()), Block.UPDATE_ALL);
+        t.chestPos = pos;
+        holograms.add(new Hologram(level, Vec3.atCenterOf(pos).add(0, 0.9, 0), t.color.chat + "Сундук команды"));
+    }
+
+    public MatchTeam chestOwner(BlockPos pos) {
+        for (MatchTeam t : teams.values()) if (pos.equals(t.chestPos)) return t;
+        return null;
     }
 
     public static String scoreTeam(TeamColor c) {
@@ -340,8 +384,10 @@ public final class Match {
         t.bedAlive = false;
         Vec3 c = t.bedCenter();
         level.playSound(null, c.x, c.y, c.z, SoundEvents.ENDER_DRAGON_GROWL, SoundSource.PLAYERS, 1.2f, 1.0f);
+        stats.beds++;
         if (breaker != null) {
             breaker.beds++;
+            chat.say(breaker, com.example.miniconsole.bedwars.core.ChatPhrases.Topic.WE_BROKE_BED, 0.45, false);
             broadcast("§lКРОВАТЬ " + t.color.colored() + "§f§l УНИЧТОЖЕНА§r §7— " + breaker.display());
         }
         for (Participant m : t.members) {
@@ -349,6 +395,12 @@ public final class Match {
             if (sp == null) continue;
             Msg.title(sp, "§c§lКРОВАТЬ УНИЧТОЖЕНА", "§7Больше вы не возродитесь", 5, 50, 15);
             Msg.sound(sp, SoundEvents.WITHER_DEATH, 0.8f, 1.2f);
+        }
+        for (Participant m2 : t.members) {
+            if (m2.bot) {
+                chat.say(m2, com.example.miniconsole.bedwars.core.ChatPhrases.Topic.OUR_BED_LOST, 0.5, true);
+                break;
+            }
         }
         checkTeams();
     }
@@ -388,10 +440,34 @@ public final class Match {
         if (killer != null && killer.alive()) giveResources(killer, loot);
 
         victim.deaths++;
+        LivingEntity killerBody = killer == null ? null : body(killer);
         if (killer != null) {
             if (fin) killer.finals++;
             else killer.kills++;
+            stats.kills++;
+            if (fin) stats.finals++;
+            // первая кровь
+            if (!firstBlood) {
+                firstBlood = true;
+                broadcast("§c§lПЕРВАЯ КРОВЬ! §r" + killer.display() + " §7+2 золота");
+                giveResources(killer, Map.of(Currency.GOLD, 2));
+            }
+            // награда за голову: сорвал серию
+            if (victim.streak >= 3) {
+                broadcast(killer.display() + " §6сорвал награду за §r" + victim.display() + " §6(+6 золота)");
+                giveResources(killer, Map.of(Currency.GOLD, 6));
+            }
+            killer.streak++;
+            if (killer.streak == 3 || killer.streak == 5 || killer.streak == 8) {
+                broadcast("§6§l" + killer.streak + " УБИЙСТВ ПОДРЯД! §r" + killer.display() + " §7— за голову назначена награда");
+                if (killerBody != null) killerBody.addEffect(new MobEffectInstance(MobEffects.GLOWING, 400, 0, false, false));
+            }
+            chat.say(killer, fin ? com.example.miniconsole.bedwars.core.ChatPhrases.Topic.FINAL_KILL
+                    : com.example.miniconsole.bedwars.core.ChatPhrases.Topic.KILL, fin ? 0.35 : 0.12, false);
         }
+        victim.streak = 0;
+        chat.say(victim, voidDeath ? com.example.miniconsole.bedwars.core.ChatPhrases.Topic.DIED_VOID
+                : com.example.miniconsole.bedwars.core.ChatPhrases.Topic.DIED, 0.18, false);
         String how = killer != null
                 ? (voidDeath ? " §7сброшен в пустоту " : " §7убит ") + killer.display()
                 : (voidDeath ? " §7упал в пустоту" : " §7погиб");
@@ -433,6 +509,11 @@ public final class Match {
                 sp.fallDistance = 0;
                 sp.setGameMode(GameType.SPECTATOR);
                 sp.teleportTo(level, center.x, surfaceY + 18, center.z, sp.getYRot(), 45);
+                // килл-кам: смотрим глазами убийцы до возрождения
+                if (killerBody != null && killerBody.isAlive()) {
+                    sp.setCamera(killerBody);
+                    Msg.chat(sp, "§7Вас убил " + killer.display() + " §c❤ " + String.format(java.util.Locale.ROOT, "%.1f", killerBody.getHealth() / 2f));
+                }
                 if (fin) Msg.title(sp, "§c§lВЫ ВЫБЫЛИ", "§7Можно смотреть матч или /bw leave", 5, 60, 15);
                 else Msg.title(sp, "§c§lВЫ ПОГИБЛИ", "§eВозрождение через " + Balance.RESPAWN_SECONDS + " с", 0, 30, 5);
             }
@@ -479,6 +560,7 @@ public final class Match {
         }
         ServerPlayer sp = player(p);
         if (sp == null) return;
+        sp.setCamera(sp);
         sp.teleportTo(level, t.spawn.x, t.spawn.y, t.spawn.z, t.yaw, 0);
         sp.setGameMode(GameType.SURVIVAL);
         sp.setHealth(sp.getMaxHealth());
@@ -509,6 +591,7 @@ public final class Match {
         if (phase != Phase.RUNNING) return;
         phase = Phase.ENDING;
         winner = win;
+        com.mojang.logging.LogUtils.getLogger().info("BedWars match ended at {}s, winner {}", second(), win == null ? "none" : win.id);
         endTicks = 0;
         for (Entity d : dragons) d.discard();
         dragons.clear();
@@ -530,6 +613,10 @@ public final class Match {
             else if (won) Msg.title(sp, "§6§lПОБЕДА!", "§7Команда " + win.colored() + " §7выиграла", 10, 80, 20);
             else Msg.title(sp, "§c§lИГРА ОКОНЧЕНА", "§7Победили " + win.colored(), 10, 80, 20);
             Msg.sound(sp, won ? SoundEvents.UI_TOAST_CHALLENGE_COMPLETE : SoundEvents.VILLAGER_NO, 1f, 1f);
+        }
+        for (Participant p : participants.values()) {
+            if (p.bot) chat.say(p, p.team == win ? com.example.miniconsole.bedwars.core.ChatPhrases.Topic.WIN
+                    : com.example.miniconsole.bedwars.core.ChatPhrases.Topic.LOSE, 0.45, true);
         }
         // итоги в чат: лучшие по финалам и убийствам
         List<Participant> all = new ArrayList<>(participants.values());
@@ -559,7 +646,9 @@ public final class Match {
 
     public void tick() {
         ticks++;
+        pathBudget = 0;
         runScheduled();
+        chat.tick();
         if (phase == Phase.ENDING) {
             endTicks++;
             if (endTicks % 15 == 0 && endTicks < 160) launchFireworks();
@@ -595,6 +684,61 @@ public final class Match {
         if (ticks % 20 == 0) tickMilestones();
         events.tick();
         if (ticks % 20 == 0) updateUi();
+        if (ticks % 20 == 0) tickTrackers();
+    }
+
+    /** Компас-трекер: указывает на ближайшего живого врага, в руке показывает имя и дистанцию. */
+    private void tickTrackers() {
+        for (Participant p : participants.values()) {
+            ServerPlayer sp = player(p);
+            if (sp == null || !p.alive()) continue;
+            LivingEntity target = null;
+            double best = Double.MAX_VALUE;
+            Participant who = null;
+            for (Participant o : participants.values()) {
+                if (o.team == p.team) continue;
+                LivingEntity b = body(o);
+                if (b == null) continue;
+                double d = b.distanceTo(sp);
+                if (d < best) {
+                    best = d;
+                    target = b;
+                    who = o;
+                }
+            }
+            if (target == null) continue;
+            net.minecraft.world.item.component.LodestoneTracker tracker = new net.minecraft.world.item.component.LodestoneTracker(
+                    java.util.Optional.of(net.minecraft.core.GlobalPos.of(level.dimension(), target.blockPosition())), false);
+            boolean any = false;
+            var inv = sp.getInventory();
+            for (int i = 0; i < inv.getContainerSize(); i++) {
+                ItemStack st = inv.getItem(i);
+                if (Kit.isTracker(st)) {
+                    st.set(DataComponents.LODESTONE_TRACKER, tracker);
+                    any = true;
+                }
+            }
+            if (any && Kit.isTracker(sp.getMainHandItem())) {
+                Msg.bar(sp, "§fЦель: " + who.display() + " §e" + (int) best + " м");
+            }
+        }
+    }
+
+    /** Раздел ресурсов генератора базы: подобрал один — такую же порцию получают тиммейты рядом. */
+    public void shareGenerator(Participant picker, Item item, int count) {
+        if (count <= 0) return;
+        MatchTeam t = teams.get(picker.team);
+        for (Participant mate : t.members) {
+            if (mate == picker || !mate.alive()) continue;
+            LivingEntity b = body(mate);
+            if (b == null || b.position().distanceTo(t.generator) > 2.6) continue;
+            if (mate.bot) {
+                Currency c = item == Items.IRON_INGOT ? Currency.IRON : item == Items.GOLD_INGOT ? Currency.GOLD : Currency.EMERALD;
+                mate.botState.wallet.merge(c, count, Integer::sum);
+            } else if (b instanceof ServerPlayer msp) {
+                Kit.give(msp, new ItemStack(item, count));
+            }
+        }
     }
 
     private void runScheduled() {
@@ -618,22 +762,30 @@ public final class Match {
             double mult = Balance.forgeMultiplier(t.level(Upgrade.FORGE));
             if (++t.ironTimer >= Balance.scaled(Balance.IRON_INTERVAL, mult)) {
                 t.ironTimer = 0;
-                spawnResource(t.generator, Items.IRON_INGOT, Balance.IRON_CAP);
+                spawnResource(t.generator, Items.IRON_INGOT, Balance.IRON_CAP, genTag(t));
             }
             double goldMult = mult * events.goldMultiplier();
             if (++t.goldTimer >= Balance.scaled(Balance.GOLD_INTERVAL, goldMult)) {
                 t.goldTimer = 0;
-                spawnResource(t.generator, Items.GOLD_INGOT, Balance.GOLD_CAP);
+                spawnResource(t.generator, Items.GOLD_INGOT, Balance.GOLD_CAP, genTag(t));
             }
             if (t.level(Upgrade.FORGE) >= 3 && ++t.emeraldTimer >= Balance.FORGE_EMERALD_INTERVAL) {
                 t.emeraldTimer = 0;
-                spawnResource(t.generator, Items.EMERALD, Balance.FORGE_EMERALD_CAP);
+                spawnResource(t.generator, Items.EMERALD, Balance.FORGE_EMERALD_CAP, genTag(t));
             }
         }
     }
 
-    /** Кладёт ресурс на генератор, если там ещё не лежит максимум. */
+    public static String genTag(MatchTeam t) {
+        return "bw_gen_" + t.color.id;
+    }
+
     public void spawnResource(Vec3 at, Item item, int cap) {
+        spawnResource(at, item, cap, null);
+    }
+
+    /** Кладёт ресурс на генератор, если там ещё не лежит максимум. {@code tag} — метка генератора базы (для раздела). */
+    public void spawnResource(Vec3 at, Item item, int cap, String tag) {
         AABB box = new AABB(at.x - 1.5, at.y - 1, at.z - 1.5, at.x + 1.5, at.y + 2, at.z + 1.5);
         int have = 0;
         for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, box)) {
@@ -644,6 +796,7 @@ public final class Match {
         e.setDeltaMovement(Vec3.ZERO);
         e.setPickUpDelay(0);
         e.setUnlimitedLifetime();
+        if (tag != null) e.addTag(tag);
         level.addFreshEntity(e);
     }
 
@@ -672,6 +825,12 @@ public final class Match {
                     }
                     BotEntity b = botEntity(m);
                     if (b != null) b.brain().alarm(body);
+                }
+                for (Participant m2 : t.members) {
+                    if (m2.bot && m2.alive()) {
+                        chat.say(m2, com.example.miniconsole.bedwars.core.ChatPhrases.Topic.NEED_HELP, 0.5, true);
+                        break;
+                    }
                 }
                 break;
             }

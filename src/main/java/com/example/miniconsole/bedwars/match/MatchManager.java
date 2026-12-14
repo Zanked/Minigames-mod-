@@ -51,9 +51,12 @@ public final class MatchManager {
         instance = null;
     }
 
+    /** Ники ботов — как у обычных игроков. */
     private static final String[] BOT_NAMES = {
-            "Пиксель", "Кубик", "Зефир", "Луна", "Бублик", "Ириска", "Мармелад", "Пончик", "Кексик", "Сникерс",
-            "Лаванда", "Мята", "Персик", "Карамель", "Ваниль", "Комета", "Искра", "Облачко", "Фисташка", "Бусинка"};
+            "Pixel_Kot", "kubik228", "Zefirka", "LunaMC", "bublik_pro", "iriska_", "Marmeladka", "donut_god", "Keksik",
+            "snickers_77", "Lavanda", "mint_tea", "Persik_YT", "karamelka", "vanilla_sky", "Kometa", "iskra_x", "oblachko",
+            "fistashka", "businka_", "xXSlimeXx", "bedbreaker", "NoobMaster3000", "KaktusPvP", "Tapok", "Shrek_228",
+            "Sosiska", "Gromik", "Tvorog", "Ryzhik"};
 
     private final MinecraftServer server;
     private final Map<UUID, TeamColor> lobby = new LinkedHashMap<>();   // null = любая команда
@@ -220,6 +223,7 @@ public final class MatchManager {
             match.tick();
         } catch (Exception e) {
             LOG.error("BedWars match crashed, ending it safely", e);
+            com.example.miniconsole.bedwars.AutoTest.errors++;
             finish();
             return;
         }
@@ -306,7 +310,7 @@ public final class MatchManager {
             int bots = fillBots ? Math.max(0, teamSize - humans) : 0;
             List<BotRole> roles = BotRole.assign(bots, humans, rng);
             for (int i = 0; i < bots; i++) {
-                String name = "[Бот] " + names.get(nameIdx++ % names.size());
+                String name = names.get(nameIdx++ % names.size());
                 Participant part = Participant.bot(name, e.getKey(), roles.get(i), difficulty);
                 t.members.add(part);
                 m.participants.put(part.id, part);
@@ -330,7 +334,39 @@ public final class MatchManager {
         lobby.clear();
         match = m;
         m.broadcast("§fМатч начался! Карта §d" + map.name + "§f. Удачи!");
+        for (Participant p : m.participants.values()) {
+            if (p.bot) m.chat.say(p, com.example.miniconsole.bedwars.core.ChatPhrases.Topic.START, 0.25, false);
+        }
         m.checkTeams();
+    }
+
+    /** Матч из одних ботов (для автотеста на сервере без игроков). */
+    public String startBotMatch(int size, BotDifficulty diff) {
+        if (match != null) return "match running";
+        List<ArenaMap> maps = MapRegistry.all();
+        if (maps.isEmpty()) return "no maps";
+        ServerLevel arena = ArenaWorld.level(server);
+        if (arena == null) return "no arena dimension";
+        ArenaMap map = maps.get(0);
+        ArenaWorld.forceChunks(arena, true);
+        if (!ArenaWorld.build(arena, map)) return "no structure";
+        Match m = new Match(server, arena, map);
+        List<String> names = new ArrayList<>(List.of(BOT_NAMES));
+        Collections.shuffle(names, rng);
+        int i = 0;
+        for (TeamColor c : map.teams.keySet()) {
+            MatchTeam t = m.teams.get(c);
+            List<BotRole> roles = BotRole.assign(size, 0, rng);
+            for (BotRole r : roles) {
+                Participant part = Participant.bot(names.get(i++ % names.size()), c, r, diff);
+                t.members.add(part);
+                m.participants.put(part.id, part);
+            }
+        }
+        m.setup();
+        for (Participant p : m.participants.values()) m.spawnBot(p);
+        match = m;
+        return null;
     }
 
     // =========================================================== конец

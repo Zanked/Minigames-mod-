@@ -33,6 +33,12 @@ public final class BotState {
     public boolean resourcesAtGenerator;  // на генераторе лежит что-то полезное
     public double diamondIslandDist = 40;
 
+    // приказ от игрока-тиммейта в чате
+    public enum Order { NONE, DEFEND, RUSH, HELP, DIAMONDS }
+    public Order order = Order.NONE;
+    public double helpDist = 999;       // до игрока, который просил помощи
+    public int goalTicks;               // сколько тиков бот занят текущей целью
+
     // командные улучшения
     public final Map<Upgrade, Integer> teamUpgrades = new EnumMap<>(Upgrade.class);
 

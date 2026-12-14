@@ -4,6 +4,7 @@ import com.example.miniconsole.bedwars.core.Balance;
 import com.example.miniconsole.bedwars.core.BotDifficulty;
 import com.example.miniconsole.bedwars.core.BotRole;
 import com.example.miniconsole.bedwars.core.BotState;
+import com.example.miniconsole.bedwars.core.ChatPhrases.Topic;
 import com.example.miniconsole.bedwars.core.Currency;
 import com.example.miniconsole.bedwars.core.Geometry;
 import com.example.miniconsole.bedwars.core.GoalPlanner;
@@ -26,6 +27,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
@@ -33,6 +35,7 @@ import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.LargeFireball;
 import net.minecraft.world.entity.projectile.ThrownEnderpearl;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
@@ -50,9 +53,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Мозг бота. Раз в «время реакции» оценивает ситуацию и выбирает цель ({@link GoalPlanner}),
- * а каждый тик выполняет её: ходит (и строит мосты через пустоту), дерётся, стреляет, копает, строит защиту,
- * покупает. Умеет «клатч» — поставить блок под себя при падении — и бросить жемчуг домой.
+ * Мозг бота, который играет «как человек».
+ * <ul>
+ *   <li>Решения принимаются с задержкой реакции (по сложности), цель выбирает {@link GoalPlanner}.</li>
+ *   <li>Мосты строит как игрок: присев, спиной вперёд, глядя вниз, блок за блоком у самого края.</li>
+ *   <li>Клатч — с реакцией: смотрит вниз и ставит блок под ноги, иногда не успевает.</li>
+ *   <li>Бегает спринт-прыжками, в бою стрейфит, бьёт криты в прыжке, делает W-tap и jump-reset.</li>
+ *   <li>Ест яблоки и натягивает лук с настоящей анимацией, смотрит по сторонам, не стоит истуканом.</li>
+ *   <li>Не «пылесосит» генератор: ресурсы делятся между стоящими рядом.</li>
+ *   <li>Слушается приказов тиммейтов из чата и сам иногда пишет в чат.</li>
+ * </ul>
+ * Поиск пути ограничен общим бюджетом матча, чтобы сервер не лагал.
  */
 public final class BotBrain {
     private enum Material { BRIDGE, INNER, OUTER }
@@ -73,15 +84,16 @@ public final class BotBrain {
     private LivingEntity target;
     private int attackCd;
     private int bowCharge;
-    private int eatTicks;
+    private int useTicks;               // ест или пьёт
     private int strafeDir = 1;
     private int strafeTimer;
+    private int wtap;
     private LivingEntity alarmTarget;
     private int alarmTicks;
-    private LivingEntity unreachable;      // враг за пустотой — пешком не достать
+    private LivingEntity unreachable;
     private int unreachableUntil;
 
-    // движение и мосты
+    // ходьба и мосты
     private Vec3 navTarget;
     private int repathTimer;
     private boolean bridging;
@@ -103,7 +115,14 @@ public final class BotBrain {
     private int stayTicks;
     private MatchTeam rushTarget;
     private double approachAngle;
+    private final double collectSide;
+
+    // клатч
     private boolean clutchDecided, clutchWill;
+    private int clutchDelay;
+
+    // «живость»
+    private int idleTimer;
 
     BotBrain(BotEntity bot, Match m, Participant me) {
         this.bot = bot;
@@ -114,7 +133,8 @@ public final class BotBrain {
         this.rng = bot.getRandom();
         this.level = m.level;
         this.approachAngle = rng.nextDouble() * Math.PI * 2;
-        this.thinkTimer = 5 + rng.nextInt(10);
+        this.collectSide = rng.nextBoolean() ? 1 : -1;
+        this.thinkTimer = 5 + rng.nextInt(15);
         computeDefense();
     }
 
@@ -126,17 +146,21 @@ public final class BotBrain {
 
     void tick() {
         age++;
+        s.goalTicks++;
         if (attackCd > 0) attackCd--;
         if (alarmTicks > 0) alarmTicks--;
-        if (eatTicks > 0) {
-            tickEat();
+        if (wtap > 0) wtap--;
+        if (me.orderTicks > 0 && --me.orderTicks == 0) me.order = BotState.Order.NONE;
+        jumpReset();
+        if (useTicks > 0) {
+            tickUse();
             return;
         }
         clutch();
-        if (age % 4 == 0) pickup();
+        if (age % 5 == 0) pickup();
         if (--thinkTimer <= 0) {
             think();
-            thinkTimer = diff.reactionTicks + rng.nextInt(4);
+            thinkTimer = diff.reactionTicks + rng.nextInt(5);
         }
         execute();
         if (age % 40 == 0) checkStuck();
@@ -146,7 +170,14 @@ public final class BotBrain {
     public void alarm(LivingEntity intruder) {
         alarmTarget = intruder;
         alarmTicks = 200;
-        thinkTimer = 0;
+        thinkTimer = Math.min(thinkTimer, diff.reactionTicks);
+    }
+
+    /** Получили удар — подпрыгнуть в момент удара, чтобы уменьшить отбрасывание (как опытные игроки). */
+    private void jumpReset() {
+        if (bot.hurtTime == bot.hurtDuration - 1 && bot.onGround() && rng.nextDouble() < diff.strafeSkill * 0.7) {
+            bot.getJumpControl().jump();
+        }
     }
 
     // ============================================================ восприятие и решение
@@ -161,40 +192,37 @@ public final class BotBrain {
         s.pickTier = me.pickTier;
         s.axeTier = me.axeTier;
         s.shears = me.shears;
+        s.order = me.order;
         Vec3 bed = t.bedCenter();
         s.atHome = bot.position().distanceTo(t.spawn) < Balance.BASE_RADIUS;
 
-        // враги
         LivingEntity nearest = null;
         double nearestD = 999;
         int nearBed = 0;
-        boolean visible = false;
+        boolean ranged = (s.bowTier > 0 && s.arrows > 0) || s.fireballs > 0;
         for (Participant p : m.all()) {
             if (p.team == me.team) continue;
             LivingEntity e = m.body(p);
             if (e == null) continue;
             if (e.position().distanceTo(bed) < Balance.BASE_RADIUS) nearBed++;
             double d = bot.distanceTo(e);
-            if (e.hasEffect(MobEffects.INVISIBILITY) && d > 4) continue; // невидимых видно только вплотную
-            boolean ranged = (s.bowTier > 0 && s.arrows > 0) || s.fireballs > 0;
+            if (e.hasEffect(MobEffects.INVISIBILITY) && d > 4) continue;
             if (e == unreachable && age < unreachableUntil && !ranged) continue;
             if (d < nearestD) {
                 nearestD = d;
                 nearest = e;
             }
         }
-        if (nearest != null) visible = bot.hasLineOfSight(nearest);
-        // кто нас бил — приоритетная цель
         LivingEntity hurtBy = bot.getLastHurtByMob();
-        if (hurtBy != null && hurtBy.isAlive() && m.participant(hurtBy) != null && m.participant(hurtBy).team != me.team
+        Participant hp = hurtBy == null ? null : m.participant(hurtBy);
+        if (hurtBy != null && hurtBy.isAlive() && hp != null && hp.team != me.team
                 && bot.distanceTo(hurtBy) < 12 && bot.tickCount - bot.getLastHurtByMobTimestamp() < 100) {
             nearest = hurtBy;
             nearestD = bot.distanceTo(hurtBy);
-            visible = bot.hasLineOfSight(hurtBy);
         }
         target = nearest;
         s.nearestEnemyDist = nearestD;
-        s.nearestEnemyVisible = visible;
+        s.nearestEnemyVisible = nearest != null && bot.hasLineOfSight(nearest);
         s.enemiesNearOwnBed = t.bedAlive ? nearBed : 0;
 
         int enemyTeams = 0;
@@ -206,17 +234,20 @@ public final class BotBrain {
         }
         s.aliveEnemyTeams = enemyTeams;
         s.enemyBedsAlive = beds;
-        s.diamondIslandDist = nearestDiamond() == null ? 999 : bot.position().distanceTo(nearestDiamond());
+        Vec3 dia = nearestDiamond();
+        s.diamondIslandDist = dia == null ? 999 : bot.position().distanceTo(dia);
         s.resourcesAtGenerator = itemsNear(t.generator, 2.0) >= 6;
-        if (age % 40 < diff.reactionTicks + 4) s.defenseMissing = countMissingDefense();
+        if (age % 40 < diff.reactionTicks + 5) s.defenseMissing = countMissingDefense();
+        LivingEntity helpBody = helpTarget();
+        s.helpDist = helpBody == null ? 999 : bot.distanceTo(helpBody);
 
-        // яблоко, если мало здоровья
-        if (s.health < 9 && s.gapples > 0 && (target == null || nearestD > 2.5 || s.health < 5)) {
-            startEat();
+        if (s.health < 9 && s.gapples > 0 && (target == null || nearestD > 3 || s.health < 5)) {
+            startUse(new ItemStack(Items.GOLDEN_APPLE));
+            s.gapples--;
             return;
         }
-        // зелье скорости охотнику перед охотой
-        if (s.potionsSpeed > 0 && me.role == BotRole.HUNTER && target != null && nearestD < 20 && !bot.hasEffect(MobEffects.MOVEMENT_SPEED)) {
+        if (s.potionsSpeed > 0 && me.role == BotRole.HUNTER && target != null && nearestD < 20
+                && !bot.hasEffect(MobEffects.MOVEMENT_SPEED)) {
             s.potionsSpeed--;
             bot.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Balance.SPEED_TICKS, 1));
             level.playSound(null, bot.blockPosition(), SoundEvents.GENERIC_DRINK, SoundSource.PLAYERS, 0.8f, 1f);
@@ -228,10 +259,17 @@ public final class BotBrain {
         if (alarmTicks > 0 && t.bedAlive && next != Goal.FIGHT) next = Goal.DEFEND;
         if (next != goal) {
             goal = next;
+            s.goalTicks = 0;
             resetMotor();
             shopTimer = 0;
             stayTicks = 0;
         }
+    }
+
+    private LivingEntity helpTarget() {
+        if (me.order != BotState.Order.HELP || me.helpTarget == null) return null;
+        Participant who = m.participants.get(me.helpTarget);
+        return who == null ? null : m.body(who);
     }
 
     private void resetMotor() {
@@ -239,13 +277,29 @@ public final class BotBrain {
         bridgeBuilding = false;
         navTarget = null;
         repathTimer = 0;
+        if (bowCharge > 0) bot.stopUsingItem();
         bowCharge = 0;
         if (digPos != null) {
             level.destroyBlockProgress(bot.getId(), digPos, -1);
             digPos = null;
         }
+        stand();
         bot.getNavigation().stop();
         bot.hold(ItemStack.EMPTY);
+    }
+
+    private void crouch() {
+        if (bot.getPose() != Pose.CROUCHING) {
+            bot.setPose(Pose.CROUCHING);
+            bot.setShiftKeyDown(true);
+        }
+    }
+
+    private void stand() {
+        if (bot.getPose() == Pose.CROUCHING) {
+            bot.setPose(Pose.STANDING);
+            bot.setShiftKeyDown(false);
+        }
     }
 
     // ============================================================ исполнение целей
@@ -258,38 +312,38 @@ public final class BotBrain {
                 else thinkTimer = 0;
             }
             case RETREAT -> {
-                bot.setSprinting(true);
-                goTo(t.spawn, 1.25);
+                goTo(t.spawn, 1.3, 1.5);
                 if (target != null && bot.distanceTo(target) < 2.5) combat(target);
             }
             case DEFEND -> {
                 LivingEntity intruder = intruder(t);
                 if (intruder != null) combat(intruder);
-                else goTo(bedStand(t), 1.15);
+                else if (goTo(bedStand(t), 1.15, 1.5)) idle(true);
             }
             case FORTIFY -> fortify(t);
-            case COLLECT -> {
-                if (goTo(t.generator, 1.0)) idleLook();
-            }
+            case COLLECT -> collect(t);
             case SHOP -> {
-                if (goTo(t.itemShop, 1.1)) {
+                if (goTo(t.itemShop, 1.15, 2.6)) {
                     bot.getLookControl().setLookAt(t.itemShop.x, t.itemShop.y + 1.5, t.itemShop.z);
-                    if (++shopTimer >= 8) {
+                    if (++shopTimer >= 10 + rng.nextInt(6)) {
                         int bought = 0;
                         PurchasePlanner.Purchase p;
-                        while (bought < 6 && (p = PurchasePlanner.nextItem(s)) != null && ShopLogic.botBuy(m, me, p.offer())) bought++;
-                        shopTimer = -20;
+                        while (bought < 6 && (p = PurchasePlanner.nextItem(s)) != null && ShopLogic.botBuy(m, me, p.offer())) {
+                            bought++;
+                            m.stats.purchases++;
+                        }
+                        shopTimer = -30;
                         thinkTimer = 0;
                     }
                 }
             }
             case UPGRADE -> {
-                if (goTo(t.upgradeShop, 1.1)) {
+                if (goTo(t.upgradeShop, 1.15, 2.6)) {
                     bot.getLookControl().setLookAt(t.upgradeShop.x, t.upgradeShop.y + 1.5, t.upgradeShop.z);
-                    if (++shopTimer >= 8) {
+                    if (++shopTimer >= 10) {
                         PurchasePlanner.Purchase p = PurchasePlanner.nextUpgrade(s);
-                        if (p != null) ShopLogic.upgrade(m, me, null, p.upgrade());
-                        shopTimer = -20;
+                        if (p != null && ShopLogic.upgrade(m, me, null, p.upgrade()) == null) m.stats.purchases++;
+                        shopTimer = -30;
                         thinkTimer = 0;
                     }
                 }
@@ -300,17 +354,37 @@ public final class BotBrain {
                     thinkTimer = 0;
                     return;
                 }
-                if (goTo(g, 1.15)) {
-                    idleLook();
+                if (goTo(g, 1.2, 1.3)) {
+                    idle(false);
                     if (++stayTicks > 900 || s.money(Currency.DIAMOND) >= diamondGoal()) {
                         stayTicks = 0;
+                        if (me.order == BotState.Order.DIAMONDS) me.order = BotState.Order.NONE;
                         thinkTimer = 0;
                     }
                 }
             }
             case ATTACK_BED -> attackBed();
             case HUNT -> hunt();
+            case HELP -> {
+                LivingEntity who = helpTarget();
+                if (who == null) {
+                    me.order = BotState.Order.NONE;
+                    thinkTimer = 0;
+                    return;
+                }
+                LivingEntity enemy = nearestEnemyTo(who.position(), 10);
+                if (enemy != null) combat(enemy);
+                else if (goTo(who.position(), 1.3, 3.0)) idle(true);
+            }
         }
+    }
+
+    /** Постоять у генератора, но сбоку — чтобы и игрок мог подойти. Ресурсы всё равно делятся. */
+    private void collect(MatchTeam t) {
+        double yaw = Math.toRadians(t.yaw);
+        Vec3 side = new Vec3(Math.cos(yaw) * collectSide, 0, Math.sin(yaw) * collectSide);
+        Vec3 spot = t.generator.add(side.scale(0.9));
+        if (goTo(spot, 1.0, 0.8)) idle(false);
     }
 
     private int diamondGoal() {
@@ -322,39 +396,95 @@ public final class BotBrain {
         return 6;
     }
 
-    private void idleLook() {
-        if (age % 30 == 0) {
-            bot.getLookControl().setLookAt(bot.getX() + rng.nextGaussian() * 4, bot.getEyeY(), bot.getZ() + rng.nextGaussian() * 4);
+    /** Ожидание «по-человечески»: смотрит на тиммейтов и по сторонам, иногда прыгает и переминается. */
+    private void idle(boolean watchful) {
+        if (--idleTimer > 0) return;
+        idleTimer = 15 + rng.nextInt(45);
+        double r = rng.nextDouble();
+        LivingEntity mate = nearestMate(10);
+        if (mate != null && r < 0.3) {
+            bot.getLookControl().setLookAt(mate, 30f, 30f);
+        } else if (watchful && target != null) {
+            bot.getLookControl().setLookAt(target, 30f, 30f);
+        } else {
+            bot.getLookControl().setLookAt(bot.getX() + rng.nextGaussian() * 6, bot.getEyeY() + rng.nextGaussian(), bot.getZ() + rng.nextGaussian() * 6);
         }
+        if (r > 0.85 && bot.onGround()) bot.getJumpControl().jump();
+        else if (r > 0.7 && safeSide(strafeDir)) bot.getMoveControl().strafe(0f, strafeDir * 0.3f);
+    }
+
+    private LivingEntity nearestMate(double radius) {
+        LivingEntity best = null;
+        double bestD = radius;
+        for (Participant p : team().members) {
+            if (p == me) continue;
+            LivingEntity b = m.body(p);
+            if (b == null) continue;
+            double d = bot.distanceTo(b);
+            if (d < bestD) {
+                bestD = d;
+                best = b;
+            }
+        }
+        return best;
+    }
+
+    private LivingEntity nearestEnemyTo(Vec3 pos, double radius) {
+        LivingEntity best = null;
+        double bestD = radius;
+        for (Participant p : m.all()) {
+            if (p.team == me.team) continue;
+            LivingEntity b = m.body(p);
+            if (b == null) continue;
+            double d = b.position().distanceTo(pos);
+            if (d < bestD) {
+                bestD = d;
+                best = b;
+            }
+        }
+        return best;
     }
 
     // ============================================================ ходьба и мосты
 
-    /** Идёт к точке. Если пешком не дойти — строит мост по прямой. true — уже на месте. */
-    private boolean goTo(Vec3 dest, double speed) {
+    /** Идёт к точке; если пешком не дойти — строит мост. true — уже на месте (в радиусе {@code arrive}). */
+    private boolean goTo(Vec3 dest, double speed, double arrive) {
         double dx = dest.x - bot.getX(), dz = dest.z - bot.getZ();
-        if (dx * dx + dz * dz < 1.6 && Math.abs(dest.y - bot.getY()) < 2.5) {
-            bot.getNavigation().stop();
+        if (dx * dx + dz * dz < arrive * arrive && Math.abs(dest.y - bot.getY()) < 2.5) {
+            if (!bridging) bot.getNavigation().stop();
             bridging = false;
+            stand();
             return true;
         }
         if (bridging) {
-            tickBridge(speed);
+            tickBridge();
             return false;
         }
+        stand();
         PathNavigation nav = bot.getNavigation();
         if (--repathTimer <= 0 || navTarget == null || navTarget.distanceToSqr(dest) > 4) {
-            navTarget = dest;
-            repathTimer = 20 + rng.nextInt(10);
-            Path path = nav.createPath(BlockPos.containing(dest), 1);
-            if (path != null && path.canReach()) {
-                nav.moveTo(path, speed);
-            } else if (!startBridge(dest)) {
-                if (path != null) nav.moveTo(path, speed); // хотя бы ближе
+            if (!m.allowPath()) {
+                repathTimer = 1;
+                return false;
             }
+            navTarget = dest;
+            repathTimer = 25 + rng.nextInt(15);
+            Path path = nav.createPath(BlockPos.containing(dest), 1);
+            if (path != null && path.canReach()) nav.moveTo(path, speed);
+            else if (!startBridge(dest) && path != null) nav.moveTo(path, speed);
         }
-        bot.setSprinting(speed > 1.05);
+        // спринт-прыжки по твёрдой земле на длинной дистанции — как живой игрок
+        boolean longWay = dx * dx + dz * dz > 49;
+        bot.setSprinting(speed > 1.05 && longWay);
+        if (longWay && bot.onGround() && !nav.isDone() && speed > 1.05 && !onPlacedBlock()
+                && rng.nextDouble() < 0.12 + diff.strafeSkill * 0.1) {
+            bot.getJumpControl().jump();
+        }
         return false;
+    }
+
+    private boolean onPlacedBlock() {
+        return m.isPlaced(BlockPos.containing(bot.getX(), bot.getY() - 0.5, bot.getZ()));
     }
 
     private boolean solid(int x, int y, int z) {
@@ -364,9 +494,8 @@ public final class BotBrain {
 
     private boolean startBridge(Vec3 dest) {
         if (s.blocks() <= 0) return false;
-        int floor = m.surfaceY;
         Geometry.BridgePlan plan = Geometry.planBridge(Mth.floor(bot.getX()), Mth.floor(bot.getZ()),
-                Mth.floor(dest.x), Mth.floor(dest.z), floor, this::solid);
+                Mth.floor(dest.x), Mth.floor(dest.z), m.surfaceY, this::solid);
         if (!plan.needed()) return false;
         bridging = true;
         bridgeBuilding = false;
@@ -378,51 +507,82 @@ public final class BotBrain {
         return true;
     }
 
-    private void tickBridge(double speed) {
+    private double backSpeed() {
+        return switch (diff) {
+            case EASY -> 0.22;
+            case NORMAL -> 0.3;
+            case HARD -> 0.38;
+            case INSANE -> 0.45;
+        };
+    }
+
+    /**
+     * Мост «как у игрока»: присесть, встать спиной к пустоте, смотреть вниз и пятиться к самому краю,
+     * поставить блок, шаг назад — и так дальше. По диагонали получается «лесенка».
+     */
+    private void tickBridge() {
         int floor = m.surfaceY;
         if (!bridgeBuilding) {
-            // сначала к краю острова
             Vec3 launch = new Vec3(bridgeLaunch[0] + 0.5, floor + 1, bridgeLaunch[1] + 0.5);
-            double d = horiz(bot.position(), launch);
-            if (d < 0.7) {
+            if (horiz(bot.position(), launch) < 0.6) {
                 bridgeBuilding = true;
                 bot.getNavigation().stop();
             } else {
-                if (bridgeLaunchTimer++ % 20 == 0) bot.getNavigation().moveTo(launch.x, launch.y, launch.z, speed);
-                if (bridgeLaunchTimer > 160) bridging = false; // не дошли — пересчитаем
+                if (bridgeLaunchTimer++ % 20 == 0) {
+                    if (m.allowPath()) bot.getNavigation().moveTo(launch.x, launch.y, launch.z, 1.0);
+                    else bridgeLaunchTimer--;
+                }
+                if (bridgeLaunchTimer > 200) bridging = false;
                 return;
             }
         }
         if (bridgeIdx >= bridgeCells.size()) {
             bridging = false;
+            stand();
             repathTimer = 0;
             return;
         }
         int[] cell = bridgeCells.get(bridgeIdx);
         int[] stand = bridgeIdx == 0 ? bridgeLaunch : bridgeCells.get(bridgeIdx - 1);
-        Vec3 standPos = new Vec3(stand[0] + 0.5, floor + 1, stand[1] + 0.5);
-        if (horiz(bot.position(), standPos) > 0.45) {
-            bot.getMoveControl().setWantedPosition(standPos.x, standPos.y, standPos.z, 0.7);
+        double dirX = cell[0] - stand[0], dirZ = cell[1] - stand[1];
+        Vec3 standC = new Vec3(stand[0] + 0.5, floor + 1, stand[1] + 0.5);
+        // не на своей клетке (сбило, снесли блок) — просто дойти до неё
+        if (horiz(bot.position(), standC) > 0.95) {
+            stand();
+            bot.getMoveControl().setWantedPosition(standC.x, standC.y, standC.z, 0.8);
             return;
         }
-        bot.getLookControl().setLookAt(cell[0] + 0.5, floor + 0.5, cell[1] + 0.5);
         BlockPos target = new BlockPos(cell[0], floor, cell[1]);
         if (solid(target.getX(), target.getY(), target.getZ())) {
             bridgeIdx++;
             return;
         }
-        bot.hold(new ItemStack(me.team.woolItem));
+        crouch();
+        bot.hold(new ItemStack(s.wool > 0 ? me.team.woolItem : s.planks > 0 ? Items.OAK_PLANKS : Items.END_STONE));
+        // спиной к пустоте, взгляд вниз перед собой
+        float facing = (float) (Math.toDegrees(Math.atan2(-dirZ, -dirX)) - 90.0);
+        bot.setYRot(facing);
+        bot.yBodyRot = facing;
+        bot.setYHeadRot(facing);
+        bot.getLookControl().setLookAt(bot.getX() - dirX * 0.5, bot.getY() - 1.4, bot.getZ() - dirZ * 0.5);
+        double progress = (bot.getX() - standC.x) * dirX + (bot.getZ() - standC.z) * dirZ;
+        if (progress < 0.24) {
+            bot.getMoveControl().strafe((float) -backSpeed(), 0f); // назад, к краю
+            return;
+        }
+        // у края: стоп, пауза на «прицеливание», блок
+        bot.getMoveControl().strafe(0f, 0f);
+        bot.setDeltaMovement(bot.getDeltaMovement().multiply(0.2, 1, 0.2));
         if (++bridgeTimer < diff.bridgeTicksPerBlock) return;
         bridgeTimer = 0;
         if (!placeBlock(target, Material.BRIDGE, false)) {
-            bridging = false; // нет блоков или нельзя ставить
+            bridging = false;
+            stand();
             bot.hold(ItemStack.EMPTY);
             thinkTimer = 0;
             return;
         }
         bridgeIdx++;
-        Vec3 next = new Vec3(cell[0] + 0.5, floor + 1, cell[1] + 0.5);
-        bot.getMoveControl().setWantedPosition(next.x, next.y, next.z, 0.7);
     }
 
     private static double horiz(Vec3 a, Vec3 b) {
@@ -432,14 +592,16 @@ public final class BotBrain {
 
     private void checkStuck() {
         Vec3 now = bot.position();
-        boolean busy = eatTicks > 0 || digPos != null || bridgeBuilding || goal == Goal.COLLECT || goal == Goal.FIGHT
-                || (goal == Goal.DIAMONDS && stayTicks > 0) || shopTimer != 0;
-        if (!busy && navTarget != null && now.distanceTo(lastPos) < 0.6 && horiz(now, navTarget) > 2) {
+        boolean waiting = useTicks > 0 || digPos != null || bridgeBuilding || goal == Goal.COLLECT || goal == Goal.FIGHT
+                || stayTicks > 0 || shopTimer != 0 || goal == Goal.FORTIFY;
+        if (!waiting && navTarget != null && now.distanceTo(lastPos) < 0.6 && horiz(now, navTarget) > 2.5) {
             if (++stuckChecks >= 2) {
                 stuckChecks = 0;
                 bot.getJumpControl().jump();
+                bot.getNavigation().stop();
                 if (!bridging) startBridge(navTarget);
                 repathTimer = 0;
+                if (rng.nextDouble() < 0.3) thinkTimer = 0; // пусть подумает о другой цели
             }
         } else stuckChecks = 0;
         lastPos = now;
@@ -447,7 +609,6 @@ public final class BotBrain {
 
     // ============================================================ блоки
 
-    /** Ставит блок из своего запаса. {@code underSelf} — для клатча, можно ставить под собой. */
     private boolean placeBlock(BlockPos pos, Material mat, boolean underSelf) {
         if (m.placeDenied(pos) != null) return false;
         BlockState here = level.getBlockState(pos);
@@ -457,6 +618,7 @@ public final class BotBrain {
         if (st == null) return false;
         level.setBlock(pos, st, Block.UPDATE_ALL);
         m.placed.add(pos.asLong());
+        m.stats.botBlocks++;
         level.playSound(null, pos, st.getSoundType().getPlaceSound(), SoundSource.BLOCKS, 1f, 0.8f);
         bot.swing(InteractionHand.MAIN_HAND, true);
         return true;
@@ -474,7 +636,6 @@ public final class BotBrain {
         return null;
     }
 
-    /** Сколько тиков копать блок; -1 — нельзя. */
     private int digTime(BlockPos pos, BlockState st) {
         if (st.getBlock() instanceof BedBlock) return 6;
         if (!m.isPlaced(pos)) return -1;
@@ -503,15 +664,14 @@ public final class BotBrain {
 
     private static float toolSpeed(int tier) {
         return switch (tier) {
-            case 1 -> 2f + 2f;   // дерево + Эффективность I
-            case 2 -> 4f + 2f;
-            case 3 -> 6f + 5f;
-            case 4 -> 8f + 10f;
+            case 1 -> 4f;
+            case 2 -> 6f;
+            case 3 -> 11f;
+            case 4 -> 18f;
             default -> 1f;
         };
     }
 
-    /** Копает блок по тику. true — сломан. false — ещё копаем. Null-проверка: нельзя — вернёт false и сбросит. */
     private boolean dig(BlockPos pos) {
         BlockState st = level.getBlockState(pos);
         if (st.isAir()) {
@@ -529,7 +689,7 @@ public final class BotBrain {
         }
         if (digTotal < 0) return false;
         bot.getLookControl().setLookAt(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
-        if (digProgress % 5 == 0) bot.swing(InteractionHand.MAIN_HAND, true);
+        if (digProgress % 4 == 0) bot.swing(InteractionHand.MAIN_HAND, true);
         digProgress++;
         level.destroyBlockProgress(bot.getId(), pos, Math.min(9, digProgress * 10 / Math.max(1, digTotal)));
         if (digProgress < digTotal) return false;
@@ -537,10 +697,7 @@ public final class BotBrain {
         digPos = null;
         if (st.getBlock() instanceof BedBlock) {
             MatchTeam owner = m.bedOwner(pos);
-            if (owner != null && owner.color != me.team) {
-                m.destroyBed(owner, me);
-                if (rng.nextFloat() < 0.35f) say(new String[]{"Кровать готова!", "Минус кровать", "Хе-хе", "Следующая!"});
-            }
+            if (owner != null && owner.color != me.team) m.destroyBed(owner, me);
         } else {
             level.destroyBlock(pos, false, bot);
             m.placed.remove(pos.asLong());
@@ -586,29 +743,26 @@ public final class BotBrain {
 
     private void fortify(MatchTeam t) {
         BlockPos cell = nextDefenseCell();
-        if (cell == null || s.blocks() == 0) {
+        if (cell == null || s.blocks() == 0 || !t.bedAlive) {
             s.defenseMissing = 0;
             thinkTimer = 0;
             return;
         }
         Vec3 c = Vec3.atCenterOf(cell);
         if (bot.getEyePosition().distanceTo(c) > 4.3) {
-            // встаём снаружи, со стороны клетки
             Vec3 out = c.subtract(t.bedCenter()).multiply(1, 0, 1);
             if (out.lengthSqr() < 1e-3) out = new Vec3(1, 0, 0);
             Vec3 stand = c.add(out.normalize().scale(2.2));
-            goTo(new Vec3(stand.x, m.surfaceY + 1, stand.z), 1.0);
+            goTo(new Vec3(stand.x, m.surfaceY + 1, stand.z), 1.0, 1.0);
             return;
         }
         bot.getNavigation().stop();
         bot.getLookControl().setLookAt(c.x, c.y, c.z);
-        bot.hold(new ItemStack(defenseInner.contains(cell) ? me.team.woolItem : Items.END_STONE));
-        if (++buildTimer < Math.max(2, diff.bridgeTicksPerBlock / 2)) return;
+        boolean inner = defenseInner.contains(cell);
+        bot.hold(new ItemStack(inner ? me.team.woolItem : s.endStone > 0 ? Items.END_STONE : Items.OAK_PLANKS));
+        if (++buildTimer < Math.max(3, diff.bridgeTicksPerBlock * 2 / 3)) return;
         buildTimer = 0;
-        if (!placeBlock(cell, defenseInner.contains(cell) ? Material.INNER : Material.OUTER, false)) {
-            // клетку занял кто-то — попробуем позже
-            buildTimer = -10;
-        }
+        if (!placeBlock(cell, inner ? Material.INNER : Material.OUTER, false)) buildTimer = -10;
     }
 
     private Vec3 bedStand(MatchTeam t) {
@@ -620,20 +774,8 @@ public final class BotBrain {
 
     private LivingEntity intruder(MatchTeam t) {
         Vec3 bed = t.bedCenter();
-        LivingEntity best = null;
-        double bestD = Balance.BASE_RADIUS + 4;
-        if (alarmTarget != null && alarmTarget.isAlive() && alarmTarget.position().distanceTo(bed) < bestD) return alarmTarget;
-        for (Participant p : m.all()) {
-            if (p.team == me.team) continue;
-            LivingEntity e = m.body(p);
-            if (e == null) continue;
-            double d = e.position().distanceTo(bed);
-            if (d < bestD) {
-                bestD = d;
-                best = e;
-            }
-        }
-        return best;
+        if (alarmTarget != null && alarmTarget.isAlive() && alarmTarget.position().distanceTo(bed) < Balance.BASE_RADIUS + 4) return alarmTarget;
+        return nearestEnemyTo(bed, Balance.BASE_RADIUS + 4);
     }
 
     // ============================================================ атака кровати
@@ -641,6 +783,7 @@ public final class BotBrain {
     private void attackBed() {
         if (rushTarget == null || !rushTarget.bedAlive || rushTarget.eliminated) rushTarget = pickRushTarget();
         if (rushTarget == null) {
+            if (me.order == BotState.Order.RUSH) me.order = BotState.Order.NONE;
             thinkTimer = 0;
             return;
         }
@@ -648,16 +791,15 @@ public final class BotBrain {
         Vec3 bed = t.bedCenter();
         double d = bot.getEyePosition().distanceTo(bed);
         if (d > 4.4) {
-            // подходим к кровати с выбранной стороны
             Vec3 dir = new Vec3(Math.cos(approachAngle), 0, Math.sin(approachAngle));
             Vec3 toBot = bot.position().subtract(bed).multiply(1, 0, 1);
             if (toBot.lengthSqr() > 1e-3 && d > 12) dir = toBot.normalize();
             Vec3 stand = bed.add(dir.scale(3.0));
-            goTo(new Vec3(stand.x, m.surfaceY + 1, stand.z), 1.2);
-            // защита из обсидиана или долгая стройка — TNT / огненный шар
+            goTo(new Vec3(stand.x, m.surfaceY + 1, stand.z), 1.25, 1.2);
             if (d < 9 && (s.tnt > 0 || s.fireballs > 0) && age % 60 == 0) blastDefense(t);
             return;
         }
+        stand();
         bot.getNavigation().stop();
         Vec3 eye = bot.getEyePosition();
         BlockHitResult hit = level.clip(new ClipContext(eye, bed, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, bot));
@@ -671,14 +813,13 @@ public final class BotBrain {
             int time = hp.equals(digPos) ? digTotal : digTime(hp, st);
             if (time < 0 || time > 200) {
                 if (s.tnt > 0 || s.fireballs > 0) blastDefense(t);
-                else approachAngle += Math.PI / 2; // с другой стороны
+                else approachAngle += Math.PI / 2;
                 digPos = null;
                 return;
             }
             dig(hp);
             return;
         }
-        // мешает блок карты — заходим с другой стороны
         approachAngle += Math.PI / 2;
         repathTimer = 0;
     }
@@ -689,8 +830,11 @@ public final class BotBrain {
         for (MatchTeam o : m.activeTeams()) {
             if (o.color == me.team || !o.bedAlive || o.eliminated) continue;
             double score = bot.position().distanceTo(o.bedCenter());
-            for (Participant p : o.members) if (m.body(p) != null && m.body(p).position().distanceTo(o.bedCenter()) < 12) score += 20;
-            score += rng.nextDouble() * 15; // разные боты выбирают разные цели
+            for (Participant p : o.members) {
+                LivingEntity b = m.body(p);
+                if (b != null && b.position().distanceTo(o.bedCenter()) < 12) score += 20;
+            }
+            score += rng.nextDouble() * 15;
             if (score < bestScore) {
                 bestScore = score;
                 best = o;
@@ -703,14 +847,15 @@ public final class BotBrain {
         Vec3 bed = t.bedCenter();
         if (s.tnt > 0 && bot.getEyePosition().distanceTo(bed) < 5.5) {
             s.tnt--;
-            Vec3 at = bed.add(bot.position().subtract(bed).multiply(1, 0, 1).normalize().scale(1.5)).add(0, 1.2, 0);
+            Vec3 away = bot.position().subtract(bed).multiply(1, 0, 1);
+            if (away.lengthSqr() < 1e-3) away = new Vec3(1, 0, 0);
+            Vec3 at = bed.add(away.normalize().scale(1.5)).add(0, 1.2, 0);
             PrimedTnt tnt = new PrimedTnt(level, at.x, at.y, at.z, bot);
             tnt.setFuse(Balance.TNT_FUSE);
             level.addFreshEntity(tnt);
             level.playSound(null, at.x, at.y, at.z, SoundEvents.TNT_PRIMED, SoundSource.BLOCKS, 1f, 1f);
-            // отходим от взрыва
-            Vec3 back = bot.position().add(bot.position().subtract(bed).multiply(1, 0, 1).normalize().scale(4));
-            bot.getNavigation().moveTo(back.x, m.surfaceY + 1, back.z, 1.3);
+            Vec3 back = bot.position().add(away.normalize().scale(4));
+            if (m.allowPath()) bot.getNavigation().moveTo(back.x, m.surfaceY + 1, back.z, 1.3);
         } else if (s.fireballs > 0) {
             throwFireball(bed);
         }
@@ -724,9 +869,9 @@ public final class BotBrain {
         for (Participant p : m.all()) {
             if (p.team == me.team) continue;
             LivingEntity e = m.body(p);
-            if (e == null) continue;
+            if (e == null || (e == unreachable && age < unreachableUntil)) continue;
             double d = bot.distanceTo(e);
-            if (e.getHealth() < 8) d -= 10; // добить раненого
+            if (e.getHealth() < 8) d -= 10;
             if (d < bestD) {
                 bestD = d;
                 best = e;
@@ -737,60 +882,71 @@ public final class BotBrain {
             return;
         }
         if (bot.distanceTo(best) < 10 && bot.hasLineOfSight(best)) combat(best);
-        else goTo(best.position(), 1.2);
+        else goTo(best.position(), 1.25, 2.0);
     }
 
     private void combat(LivingEntity t) {
+        stand();
         double dist = bot.distanceTo(t);
         float err = diff.aimError;
-        bot.getLookControl().setLookAt(t.getX() + rng.nextGaussian() * err * 0.01, t.getEyeY() - 0.3, t.getZ() + rng.nextGaussian() * err * 0.01);
+        // прицел «плавает» тем сильнее, чем проще бот
+        bot.getLookControl().setLookAt(t.getX() + rng.nextGaussian() * err * 0.012, t.getEyeY() - 0.25 + rng.nextGaussian() * err * 0.01,
+                t.getZ() + rng.nextGaussian() * err * 0.012);
         boolean see = bot.hasLineOfSight(t);
 
-        // огненный шар по тому, кто строит мост к нам
         if (s.fireballs > 0 && see && dist > 8 && dist < 24 && standsOnPlaced(t) && rng.nextFloat() < 0.04f) {
             throwFireball(t.position().add(0, 0.5, 0));
             return;
         }
-        // лук на дистанции
         if (s.bowTier > 0 && s.arrows > 0 && see && dist > 9 && dist < 34) {
             bot.getNavigation().stop();
-            bot.hold(new ItemStack(Items.BOW));
+            if (bowCharge == 0) {
+                bot.hold(new ItemStack(Items.BOW));
+                bot.startUsingItem(InteractionHand.MAIN_HAND);
+            }
             if (++bowCharge >= 20) {
                 shootArrow(t);
+                bot.stopUsingItem();
                 bowCharge = 0;
             }
             return;
         }
-        bowCharge = 0;
+        if (bowCharge > 0) {
+            bot.stopUsingItem();
+            bowCharge = 0;
+        }
         bot.hold(ItemStack.EMPTY);
 
         if (dist > 2.6) {
             if (repathTimer-- <= 0) {
-                repathTimer = 5;
+                if (!m.allowPath()) {
+                    repathTimer = 1;
+                    return;
+                }
+                repathTimer = 8;
                 Path path = bot.getNavigation().createPath(t, 1);
                 if (path == null || (!path.canReach() && dist > 4)) {
-                    // через пустоту не дойти: огненный шар, если есть, иначе забываем цель на 4 секунды
                     if (s.fireballs > 0 && see && dist > 6) throwFireball(t.position().add(0, 0.5, 0));
                     unreachable = t;
                     unreachableUntil = age + 80;
                     thinkTimer = 0;
                     return;
                 }
-                bot.getNavigation().moveTo(path, 1.25);
+                bot.getNavigation().moveTo(path, 1.3);
             }
-            bot.setSprinting(true);
+            bot.setSprinting(wtap == 0);
+            if (bot.onGround() && dist > 5 && !onPlacedBlock() && rng.nextDouble() < 0.15) bot.getJumpControl().jump();
         } else {
             bot.getNavigation().stop();
-            // стрейф, только если сбоку есть пол
             if (--strafeTimer <= 0) {
-                strafeTimer = 15 + rng.nextInt(20);
+                strafeTimer = 12 + rng.nextInt(20);
                 if (rng.nextDouble() < 0.5) strafeDir = -strafeDir;
             }
-            if (rng.nextDouble() < diff.strafeSkill && safeSide(strafeDir)) {
-                bot.getMoveControl().strafe(0.25f, strafeDir * 0.55f);
+            float forward = wtap > 0 ? -0.2f : (dist > 2.0 ? 0.35f : 0f);
+            if (rng.nextDouble() < diff.strafeSkill && safeSide(strafeDir) && safeAhead(forward)) {
+                bot.getMoveControl().strafe(forward, strafeDir * 0.5f);
             }
-            // прыжок для крита
-            if (bot.onGround() && attackCd <= 4 && rng.nextDouble() < diff.strafeSkill * 0.12) bot.getJumpControl().jump();
+            if (bot.onGround() && attackCd <= 4 && rng.nextDouble() < diff.strafeSkill * 0.14) bot.getJumpControl().jump();
         }
         if (dist <= diff.reach && attackCd <= 0 && see) {
             double hitChance = Math.max(0.35, 1.0 - err / 30.0);
@@ -798,21 +954,34 @@ public final class BotBrain {
             if (rng.nextDouble() < hitChance) bot.strike(t, crit, bot.isSprinting());
             else bot.swing(InteractionHand.MAIN_HAND, true);
             attackCd = 10 + diff.extraAttackDelay + rng.nextInt(3);
-            if (bot.isSprinting()) bot.setSprinting(false); // W-tap: сброс спринта для следующего отбрасывания
+            // W-tap: чуть отпустить «вперёд» после удара, чтобы следующий снова отбросил
+            if (rng.nextDouble() < diff.strafeSkill) {
+                wtap = 3;
+                bot.setSprinting(false);
+            }
         }
     }
 
     private boolean standsOnPlaced(LivingEntity e) {
-        BlockPos below = BlockPos.containing(e.getX(), e.getY() - 0.5, e.getZ());
-        return m.isPlaced(below);
+        return m.isPlaced(BlockPos.containing(e.getX(), e.getY() - 0.5, e.getZ()));
+    }
+
+    private boolean hasFloor(double x, double y, double z) {
+        BlockPos below = BlockPos.containing(x, y - 0.5, z);
+        for (int i = 0; i < 3; i++) if (!level.getBlockState(below.below(i)).isAir()) return true;
+        return false;
     }
 
     private boolean safeSide(int dir) {
         double yaw = Math.toRadians(bot.getYRot());
-        double sx = Math.cos(yaw) * dir, sz = Math.sin(yaw) * dir;
-        BlockPos below = BlockPos.containing(bot.getX() + sx * 1.2, bot.getY() - 0.5, bot.getZ() + sz * 1.2);
-        for (int i = 0; i < 3; i++) if (!level.getBlockState(below.below(i)).isAir()) return true;
-        return false;
+        return hasFloor(bot.getX() + Math.cos(yaw) * dir * 1.2, bot.getY(), bot.getZ() + Math.sin(yaw) * dir * 1.2);
+    }
+
+    private boolean safeAhead(float forward) {
+        if (Math.abs(forward) < 0.01f) return true;
+        double yaw = Math.toRadians(bot.getYRot());
+        double sign = Math.signum(forward);
+        return hasFloor(bot.getX() - Math.sin(yaw) * sign * 1.2, bot.getY(), bot.getZ() + Math.cos(yaw) * sign * 1.2);
     }
 
     private void shootArrow(LivingEntity t) {
@@ -828,6 +997,7 @@ public final class BotBrain {
         a.pickup = AbstractArrow.Pickup.DISALLOWED;
         level.addFreshEntity(a);
         s.arrows--;
+        m.stats.arrows++;
         level.playSound(null, bot.blockPosition(), SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 1f, 1f / (rng.nextFloat() * 0.4f + 1.2f) + 0.5f);
     }
 
@@ -835,41 +1005,51 @@ public final class BotBrain {
         if (s.fireballs <= 0) return;
         Vec3 eye = bot.getEyePosition();
         Vec3 dir = at.subtract(eye).normalize();
+        bot.getLookControl().setLookAt(at.x, at.y, at.z);
         LargeFireball f = new LargeFireball(level, bot, dir, 1);
         f.setPos(eye.x + dir.x * 1.2, eye.y + dir.y * 1.2 - 0.2, eye.z + dir.z * 1.2);
         f.setDeltaMovement(dir.scale(1.4));
         level.addFreshEntity(f);
         s.fireballs--;
+        m.stats.fireballs++;
         bot.swing(InteractionHand.MAIN_HAND, true);
         level.playSound(null, bot.blockPosition(), SoundEvents.GHAST_SHOOT, SoundSource.PLAYERS, 0.8f, 1f);
     }
 
     // ============================================================ выживание
 
-    /** Падаем в пустоту: поставить блок под себя, иначе бросить жемчуг домой. */
+    /**
+     * Падение в пустоту. Как живой игрок: заметить (реакция), посмотреть вниз, поставить блок под ноги.
+     * Без телепортов — бот приземляется на блок сам. Иногда не успевает. Нет блоков — жемчуг домой.
+     */
     private void clutch() {
         if (bot.onGround()) {
             clutchDecided = false;
             return;
         }
-        if (bot.getDeltaMovement().y > -0.2 || bot.fallDistance < 1.0f) return;
+        if (bot.getDeltaMovement().y > -0.15 || bot.fallDistance < 0.8f) return;
         BlockPos feet = bot.blockPosition();
-        for (int i = 1; i <= 4; i++) if (!level.getBlockState(feet.below(i)).isAir()) return; // пол близко
+        for (int i = 1; i <= 5; i++) if (!level.getBlockState(feet.below(i)).isAir()) return;
         if (!clutchDecided) {
             clutchDecided = true;
             clutchWill = rng.nextDouble() < diff.clutchChance;
+            clutchDelay = 1 + rng.nextInt(Math.max(1, diff.reactionTicks / 2 + 1));
+            if (!clutchWill) m.stats.clutchFails++;
         }
         if (!clutchWill) return;
-        if (s.blocks() > 0 && bot.getY() > m.surfaceY - 12) {
-            BlockPos under = BlockPos.containing(bot.getX(), Math.floor(bot.getY()) - 1, bot.getZ());
+        bot.getLookControl().setLookAt(bot.getX() + bot.getDeltaMovement().x, bot.getY() - 3, bot.getZ() + bot.getDeltaMovement().z);
+        if (clutchDelay-- > 0) return;
+        if (s.blocks() > 0 && bot.getY() > m.surfaceY - 10) {
+            bot.hold(new ItemStack(s.wool > 0 ? me.team.woolItem : Items.OAK_PLANKS));
+            int by = Mth.floor(bot.getY()) - 1;
+            if (bot.getY() - (by + 1) < 0.15) by--;
+            BlockPos under = new BlockPos(Mth.floor(bot.getX()), by, Mth.floor(bot.getZ()));
             if (placeBlock(under, Material.BRIDGE, true)) {
-                bot.setPos(bot.getX(), under.getY() + 1.0, bot.getZ());
-                bot.setDeltaMovement(bot.getDeltaMovement().x * 0.2, 0, bot.getDeltaMovement().z * 0.2);
-                bot.fallDistance = 0;
-                bot.hurtMarked = true;
                 clutchWill = false;
+                m.stats.clutches++;
                 resetMotor();
-                thinkTimer = 0;
+                thinkTimer = 2;
+                m.chat.say(me, Topic.CLUTCH_SAVE, 0.15, false);
             }
         } else if (s.pearls > 0 && bot.getY() < m.surfaceY - 2) {
             s.pearls--;
@@ -879,26 +1059,28 @@ public final class BotBrain {
             double h = Math.sqrt(dx * dx + dz * dz);
             pearl.shoot(dx, dy + h * 0.25, dz, 1.6f, 0.5f);
             level.addFreshEntity(pearl);
+            bot.swing(InteractionHand.MAIN_HAND, true);
             clutchWill = false;
         }
     }
 
-    private void startEat() {
-        eatTicks = 32;
-        s.gapples--;
-        bot.getNavigation().stop();
-        bot.hold(new ItemStack(Items.GOLDEN_APPLE));
+    /** Еда/питьё с настоящей анимацией: ванильное использование предмета сам применит эффекты. */
+    private void startUse(ItemStack stack) {
+        resetMotor();
+        bot.hold(stack);
+        bot.startUsingItem(InteractionHand.MAIN_HAND);
+        useTicks = 36;
     }
 
-    private void tickEat() {
-        eatTicks--;
-        if (eatTicks % 4 == 0) level.playSound(null, bot.blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.PLAYERS, 0.5f, 1f);
-        // при угрозе всё равно отбиваемся
-        if (target != null && target.isAlive() && bot.distanceTo(target) < 2.2 && attackCd <= 0) combat(target);
-        if (eatTicks <= 0) {
-            bot.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 1));
-            bot.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 2400, 0));
-            level.playSound(null, bot.blockPosition(), SoundEvents.PLAYER_BURP, SoundSource.PLAYERS, 0.5f, 1f);
+    private void tickUse() {
+        useTicks--;
+        // отходим назад от врага, пока едим
+        if (target != null && target.isAlive() && bot.distanceTo(target) < 4 && safeAhead(-0.3f)) {
+            bot.getMoveControl().strafe(-0.3f, 0f);
+        }
+        if (!bot.isUsingItem() || useTicks <= 0) {
+            useTicks = 0;
+            if (bot.isUsingItem()) bot.stopUsingItem();
             bot.hold(ItemStack.EMPTY);
             thinkTimer = 0;
         }
@@ -907,28 +1089,32 @@ public final class BotBrain {
     // ============================================================ подбор ресурсов
 
     private void pickup() {
-        AABB box = bot.getBoundingBox().inflate(1.0, 0.5, 1.0);
+        AABB box = bot.getBoundingBox().inflate(0.9, 0.5, 0.9);
+        String genTag = Match.genTag(team());
         for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, box)) {
             if (!e.isAlive() || e.hasPickUpDelay()) continue;
             ItemStack st = e.getItem();
+            Item item = st.getItem();
             int n = st.getCount();
             boolean took = true;
-            if (st.is(Items.IRON_INGOT)) s.wallet.merge(Currency.IRON, n, Integer::sum);
-            else if (st.is(Items.GOLD_INGOT)) s.wallet.merge(Currency.GOLD, n, Integer::sum);
-            else if (st.is(Items.DIAMOND)) s.wallet.merge(Currency.DIAMOND, n, Integer::sum);
-            else if (st.is(Items.EMERALD)) s.wallet.merge(Currency.EMERALD, n, Integer::sum);
+            if (item == Items.IRON_INGOT) s.wallet.merge(Currency.IRON, n, Integer::sum);
+            else if (item == Items.GOLD_INGOT) s.wallet.merge(Currency.GOLD, n, Integer::sum);
+            else if (item == Items.DIAMOND) s.wallet.merge(Currency.DIAMOND, n, Integer::sum);
+            else if (item == Items.EMERALD) s.wallet.merge(Currency.EMERALD, n, Integer::sum);
             else if (st.is(net.minecraft.tags.ItemTags.WOOL)) s.wool += n;
-            else if (st.is(Items.END_STONE)) s.endStone += n;
-            else if (st.is(Items.OAK_PLANKS)) s.planks += n;
-            else if (st.is(Items.GOLDEN_APPLE)) s.gapples += n;
-            else if (st.is(Items.ENDER_PEARL)) s.pearls += n;
-            else if (st.is(Items.TNT)) s.tnt += n;
-            else if (st.is(Items.FIRE_CHARGE)) s.fireballs += n;
-            else if (st.is(Items.ARROW)) s.arrows += n;
+            else if (item == Items.END_STONE) s.endStone += n;
+            else if (item == Items.OAK_PLANKS) s.planks += n;
+            else if (item == Items.GOLDEN_APPLE) s.gapples += n;
+            else if (item == Items.ENDER_PEARL) s.pearls += n;
+            else if (item == Items.TNT) s.tnt += n;
+            else if (item == Items.FIRE_CHARGE) s.fireballs += n;
+            else if (item == Items.ARROW) s.arrows += n;
             else took = false;
             if (took) {
+                boolean shared = e.getTags().contains(genTag);
                 bot.take(e, n);
                 e.discard();
+                if (shared) m.shareGenerator(me, item, n);
             }
         }
     }
@@ -957,11 +1143,15 @@ public final class BotBrain {
         return n;
     }
 
-    private void say(String[] phrases) {
-        m.broadcast(me.display() + "§7: " + phrases[rng.nextInt(phrases.length)]);
-    }
-
     public Goal goal() {
         return goal;
+    }
+
+    /** Короткая строка состояния для автотеста. */
+    public String debug() {
+        return me.name + "[" + me.role.title + "] " + goal + " wool=" + s.wool + " iron=" + s.money(Currency.IRON)
+                + " gold=" + s.money(Currency.GOLD) + " armor=" + me.armorTier + " sword=" + s.swordTier
+                + String.format(java.util.Locale.ROOT, " @%.0f,%.0f,%.0f", bot.getX(), bot.getY(), bot.getZ())
+                + (bridging ? " BRIDGING " + bridgeIdx + "/" + bridgeCells.size() : "");
     }
 }

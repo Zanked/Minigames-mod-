@@ -21,6 +21,7 @@ public final class MatchTeam {
     public final List<Participant> members = new ArrayList<>();
 
     public boolean bedAlive = true;
+    public BlockPos chestPos;                 // сундук команды у спавна
     public boolean eliminated;
     public final Map<Upgrade, Integer> upgrades = new EnumMap<>(Upgrade.class);
 

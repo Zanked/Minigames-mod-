@@ -63,6 +63,24 @@ public final class Kit {
         return s;
     }
 
+    public static final String TRACKER_TAG = "bw_tracker";
+
+    /** Обычный компас, который сервер раз в секунду наводит на ближайшего врага. */
+    public static ItemStack tracker() {
+        ItemStack s = new ItemStack(Items.COMPASS);
+        s.set(DataComponents.CUSTOM_NAME, Component.literal("Компас-трекер").withStyle(st -> st.withItalic(false)));
+        CompoundTag t = new CompoundTag();
+        t.putBoolean(TRACKER_TAG, true);
+        s.set(DataComponents.CUSTOM_DATA, CustomData.of(t));
+        return s;
+    }
+
+    public static boolean isTracker(ItemStack s) {
+        if (!s.is(Items.COMPASS)) return false;
+        CustomData d = s.get(DataComponents.CUSTOM_DATA);
+        return d != null && d.copyTag().getBoolean(TRACKER_TAG);
+    }
+
     public static boolean isKit(ItemStack s) {
         CustomData d = s.get(DataComponents.CUSTOM_DATA);
         return d != null && d.copyTag().getBoolean(KIT_TAG);
@@ -140,6 +158,7 @@ public final class Kit {
             case GOLDEN_APPLE -> new ItemStack(Items.GOLDEN_APPLE);
             case ENDER_PEARL -> new ItemStack(Items.ENDER_PEARL);
             case WATER_BUCKET -> new ItemStack(Items.WATER_BUCKET);
+            case TRACKER -> tracker();
             case POTION_SPEED -> potion("Зелье скорости II", 0x7CAFC6, MobEffects.MOVEMENT_SPEED, Balance.SPEED_TICKS, 1);
             case POTION_JUMP -> potion("Зелье прыгучести V", 0x22FF4C, MobEffects.JUMP, Balance.JUMP_TICKS, 4);
             case POTION_INVIS -> potion("Зелье невидимости", 0xF6F6F6, MobEffects.INVISIBILITY, Balance.INVIS_TICKS, 0);

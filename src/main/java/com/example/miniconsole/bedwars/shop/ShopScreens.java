@@ -116,6 +116,7 @@ public final class ShopScreens {
             case PICKAXE, AXE -> "§7После смерти: −1 уровень";
             case GLASS -> "§7Не ломается взрывами";
             case FIRE_CHARGE -> "§7ПКМ — запустить";
+            case TRACKER -> "§7Указывает на ближайшего врага";
             case TNT -> "§7Поджигается сам";
             default -> "§8 ";
         };

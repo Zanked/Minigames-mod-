@@ -61,6 +61,8 @@ neoForge {
         server {
             server()
             programArgument '--nogui'
+            // gradlew runServer -Pautotest=true — матч ботов в ускоренном времени (см. AutoTest)
+            systemProperty 'miniconsole.autotest', (project.findProperty('autotest') ?: 'false').toString()
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 

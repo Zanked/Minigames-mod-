@@ -266,6 +266,17 @@ public final class BwEvents {
             }
             return;
         }
+        // сундук чужой команды закрыт, пока она в игре
+        Match running = running(sp.level());
+        if (running != null) {
+            MatchTeam chestOwner = running.chestOwner(e.getPos());
+            Participant me = running.participant(sp);
+            if (chestOwner != null && (me == null || (me.team != chestOwner.color && !chestOwner.eliminated))) {
+                e.setUseBlock(TriState.FALSE);
+                Msg.bar(sp, "§cЭто сундук команды " + chestOwner.color.colored());
+                return;
+            }
+        }
         // на кровати не спим и точку возрождения не ставим, но блоки рядом ставить можно
         if (sp.level().getBlockState(e.getPos()).getBlock() instanceof BedBlock) e.setUseBlock(TriState.FALSE);
     }
@@ -350,5 +361,31 @@ public final class BwEvents {
                 Msg.bar(sp, "§cСнаряжение выбросить нельзя");
             }
         }
+    }
+
+    // ------------------------------------------------------------ раздел ресурсов и чат
+
+    @SubscribeEvent
+    public static void onPickup(net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Post e) {
+        if (!(e.getPlayer() instanceof ServerPlayer sp) || !ArenaWorld.isArena(sp.level())) return;
+        Match m = running(sp.level());
+        if (m == null) return;
+        Participant p = m.participant(sp);
+        if (p == null) return;
+        MatchTeam t = m.team(p);
+        if (!e.getItemEntity().getTags().contains(Match.genTag(t))) return;
+        int taken = e.getOriginalStack().getCount() - e.getCurrentStack().getCount();
+        m.shareGenerator(p, e.getOriginalStack().getItem(), taken);
+    }
+
+    @SubscribeEvent
+    public static void onChat(net.neoforged.neoforge.event.ServerChatEvent e) {
+        MatchManager mm = MatchManager.get();
+        Match m = mm == null ? null : mm.match();
+        if (m == null || m.phase() == Match.Phase.DONE) return;
+        ServerPlayer sp = e.getPlayer();
+        if (!m.participants.containsKey(sp.getUUID()) && sp.level() != m.level) return;
+        String text = e.getRawText();
+        m.server.execute(() -> m.chat.onHumanChat(sp, text));
     }
 }

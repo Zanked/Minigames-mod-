@@ -22,6 +22,8 @@ public final class CoreTests {
         goals();
         balance();
         roles();
+        chat();
+        orders();
         System.out.println("passed " + passed + ", failed " + failed);
         if (failed > 0) System.exit(1);
     }
@@ -207,5 +209,58 @@ public final class CoreTests {
         List<BotRole> withHuman = BotRole.assign(3, 1, r);
         check(withHuman.get(0) == BotRole.DEFENDER && !withHuman.contains(BotRole.RUSHER), "with human bots cover base");
         check(BotRole.assign(0, 2, r).isEmpty(), "no bots");
+    }
+
+    static void chat() {
+        Random r = new Random(5);
+        for (ChatPhrases.Topic t : ChatPhrases.Topic.values()) {
+            List<ChatPhrases.Line> lines = ChatPhrases.all(t);
+            check(lines != null && !lines.isEmpty(), "phrases for " + t);
+            if (lines == null) continue;
+            for (ChatPhrases.Line l : lines) {
+                check(!l.ru().isBlank() && !l.en().isBlank(), "ru+en " + t + " " + l);
+                check(l.ru().length() <= 40 && l.en().length() <= 40, "short " + l);
+            }
+        }
+        check(ChatPhrases.parse("дефай кровать") == ChatPhrases.Intent.ORDER_DEFEND, "parse def ru");
+        check(ChatPhrases.parse("def bed pls") == ChatPhrases.Intent.ORDER_DEFEND, "parse def en");
+        check(ChatPhrases.parse("го раш синих") == ChatPhrases.Intent.ORDER_RUSH, "parse rush ru");
+        check(ChatPhrases.parse("RUSH yellow") == ChatPhrases.Intent.ORDER_RUSH, "parse rush en");
+        check(ChatPhrases.parse("помогите!!") == ChatPhrases.Intent.ORDER_HELP, "parse help");
+        check(ChatPhrases.parse("кто на алмазы") == ChatPhrases.Intent.ORDER_DIAMONDS, "parse diamonds");
+        check(ChatPhrases.parse("ты бот?") == ChatPhrases.Intent.BOT_ACCUSE, "parse bot");
+        check(ChatPhrases.parse("gg") == ChatPhrases.Intent.GG, "parse gg");
+        check(ChatPhrases.parse("гг вп") == ChatPhrases.Intent.GG, "parse гг");
+        check(ChatPhrases.parse("привет всем") == ChatPhrases.Intent.GREET, "parse hi ru");
+        check(ChatPhrases.parse("hi") == ChatPhrases.Intent.GREET, "parse hi en");
+        check(ChatPhrases.parse("ладно") == ChatPhrases.Intent.NONE, "parse none");
+        check(ChatPhrases.parse("this is good") == ChatPhrases.Intent.NONE, "no false gg");
+        check(ChatPhrases.isRussian("ru_ru") && !ChatPhrases.isRussian("en_us") && ChatPhrases.isRussian("uk_ua"), "language");
+        for (int i = 0; i < 200; i++) {
+            String h = ChatPhrases.humanize("привет всем", r, 0.5);
+            check(h.length() == "привет всем".length(), "humanize keeps length");
+        }
+    }
+
+    static void orders() {
+        BotState s = new BotState();
+        s.wool = 32;
+        s.defenseMissing = 0;
+        s.order = BotState.Order.DEFEND;
+        check(GoalPlanner.choose(s, false, false, null) == GoalPlanner.Goal.DEFEND, "order defend");
+        s.order = BotState.Order.HELP;
+        s.helpDist = 30;
+        check(GoalPlanner.choose(s, false, false, null) == GoalPlanner.Goal.HELP, "order help");
+        s.order = BotState.Order.RUSH;
+        s.role = BotRole.DEFENDER;
+        s.second = 300;
+        s.armorTier = 1;
+        check(GoalPlanner.choose(s, false, false, null) == GoalPlanner.Goal.ATTACK_BED, "order rush defender");
+        BotState c = new BotState();
+        c.goalTicks = 400;
+        c.wool = 0;
+        c.second = 30;
+        GoalPlanner.Goal g = GoalPlanner.choose(c, false, false, GoalPlanner.Goal.COLLECT);
+        check(GoalPlanner.score(c, false, false, GoalPlanner.Goal.COLLECT).get(GoalPlanner.Goal.COLLECT) < 45 + 15 + 8, "collect decays: " + g);
     }
 }

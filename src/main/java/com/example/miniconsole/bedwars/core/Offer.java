@@ -35,6 +35,7 @@ public enum Offer {
     GOLDEN_APPLE(Category.UTILITY, Currency.GOLD, 3, 1, "Золотое яблоко"),
     ENDER_PEARL(Category.UTILITY, Currency.EMERALD, 4, 1, "Эндер-жемчуг"),
     WATER_BUCKET(Category.UTILITY, Currency.GOLD, 3, 1, "Ведро воды"),
+    TRACKER(Category.UTILITY, Currency.EMERALD, 2, 1, "Компас-трекер"),
     // ---- зелья
     POTION_SPEED(Category.POTIONS, Currency.EMERALD, 1, 1, "Скорость II (45 с)"),
     POTION_JUMP(Category.POTIONS, Currency.EMERALD, 1, 1, "Прыгучесть V (45 с)"),

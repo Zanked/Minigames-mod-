@@ -40,6 +40,15 @@ jobs:
           tail -n 40 server.log
           grep -q "Done (" server.log
 
+      - name: Bot match autotest (4 teams x 2 bots, sped-up time)
+        run: |
+          rm -rf run/world
+          timeout 1200 ./gradlew runServer -Pautotest=true --no-daemon > autotest.log 2>&1 || true
+          grep -E "AUTOTEST|BedWars|Exception|Crash|ERROR" autotest.log | grep -v DEBUG | grep -vE "^\s+at " | head -n 400 || true
+          grep -q "AUTOTEST DONE" autotest.log
+          ! grep -q "AUTOTEST ERROR" autotest.log
+          ! grep -q "match crashed" autotest.log
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -48,6 +57,7 @@ jobs:
           path: |
             build.log
             server.log
+            autotest.log
             run/logs/latest.log
 
       - name: Upload jar

@@ -20,7 +20,8 @@ public final class GoalPlanner {
         UPGRADE,     // купить командное улучшение
         DIAMONDS,    // сходить за алмазами
         ATTACK_BED,  // идти ломать чужую кровать
-        HUNT         // искать и добивать врагов
+        HUNT,        // искать и добивать врагов
+        HELP         // бежать к тиммейту, который позвал на помощь
     }
 
     public static Map<Goal, Double> score(BotState s, boolean canBuyItem, boolean canBuyUpgrade, Goal current) {
@@ -60,6 +61,8 @@ public final class GoalPlanner {
             if (r == BotRole.DEFENDER) collect += 15;
             if (s.resourcesAtGenerator) collect += 10;
         }
+        // живой игрок не стоит на генераторе вечно: через 15 с — заняться чем-то ещё
+        if (current == Goal.COLLECT && s.goalTicks > 300) collect -= 35;
         m.put(Goal.COLLECT, collect);
 
         // алмазы
@@ -89,6 +92,22 @@ public final class GoalPlanner {
         double hunt = s.aliveEnemyTeams > 0 ? (s.enemyBedsAlive ? (r == BotRole.HUNTER ? 45 : 12) : 65) : 0;
         if (s.blocks() < 8) hunt -= 20;
         m.put(Goal.HUNT, hunt);
+
+        // приказы тиммейта-человека
+        double help = 0;
+        switch (s.order) {
+            case DEFEND -> {
+                if (s.ownBedAlive) {
+                    m.merge(Goal.DEFEND, 55.0, Double::sum);
+                    if (s.defenseMissing > 0 && s.blocks() >= 4) m.merge(Goal.FORTIFY, 50.0, Double::sum);
+                }
+            }
+            case RUSH -> { if (s.blocks() >= 8 && s.enemyBedsAlive) m.merge(Goal.ATTACK_BED, 45.0, Double::sum); }
+            case DIAMONDS -> { if (s.blocks() >= 8) m.merge(Goal.DIAMONDS, 45.0, Double::sum); }
+            case HELP -> { if (s.helpDist < 90) help = 88; }
+            default -> { }
+        }
+        m.put(Goal.HELP, help);
 
         if (current != null) m.merge(current, 8.0, Double::sum); // инерция
         return m;

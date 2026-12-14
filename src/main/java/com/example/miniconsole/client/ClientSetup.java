@@ -43,6 +43,21 @@ public final class ClientSetup {
                     ctx.getModelManager()));
         }
 
+        /** Поза рук как у игрока: натянутый лук, предмет в руке, еда. */
+        @Override
+        public void render(BotEntity bot, float yaw, float partialTicks, com.mojang.blaze3d.vertex.PoseStack pose,
+                           net.minecraft.client.renderer.MultiBufferSource buffers, int light) {
+            net.minecraft.world.item.ItemStack hand = bot.getMainHandItem();
+            net.minecraft.client.model.HumanoidModel.ArmPose arm;
+            if (bot.isUsingItem() && hand.is(net.minecraft.world.item.Items.BOW)) arm = net.minecraft.client.model.HumanoidModel.ArmPose.BOW_AND_ARROW;
+            else if (hand.isEmpty()) arm = net.minecraft.client.model.HumanoidModel.ArmPose.EMPTY;
+            else arm = net.minecraft.client.model.HumanoidModel.ArmPose.ITEM;
+            getModel().rightArmPose = arm;
+            getModel().leftArmPose = arm == net.minecraft.client.model.HumanoidModel.ArmPose.BOW_AND_ARROW
+                    ? net.minecraft.client.model.HumanoidModel.ArmPose.EMPTY : net.minecraft.client.model.HumanoidModel.ArmPose.EMPTY;
+            super.render(bot, yaw, partialTicks, pose, buffers, light);
+        }
+
         @Override
         public ResourceLocation getTextureLocation(BotEntity bot) {
             // по имени: после возрождения у бота новая сущность, а скин должен остаться тем же
