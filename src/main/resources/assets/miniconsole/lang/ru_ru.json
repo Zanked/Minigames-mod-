@@ -1,0 +1,8 @@
+{
+  "itemGroup.miniconsole": "Мини-консоль",
+  "block.miniconsole.tv_yellow": "Телевизор с приставкой (жёлтый)",
+  "block.miniconsole.tv_mint": "Телевизор с приставкой (мятный)",
+  "block.miniconsole.tv_pink": "Телевизор с приставкой (розовый)",
+  "block.miniconsole.tv_blue": "Телевизор с приставкой (голубой)",
+  "entity.miniconsole.bot": "Бот"
+}

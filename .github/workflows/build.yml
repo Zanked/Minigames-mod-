@@ -1,0 +1,60 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon --stacktrace 2>&1 | tee build.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Logic tests (bots, balance, bridges)
+        run: java -cp build/classes/java/main:build/classes/java/test com.example.miniconsole.bedwars.core.CoreTests
+
+      - name: Server smoke test (mod loads on a dedicated server)
+        run: |
+          mkdir -p run
+          echo "eula=true" > run/eula.txt
+          printf "difficulty=peaceful\nonline-mode=false\nspawn-protection=0\n" > run/server.properties
+          ./gradlew runServer --no-daemon > server.log 2>&1 &
+          for i in $(seq 1 300); do
+            if grep -q "Done (" server.log; then echo "SERVER STARTED OK"; break; fi
+            if grep -qE "Failed to start|Crash report|Error loading mods|ModLoadingException" server.log; then echo "SERVER FAILED"; break; fi
+            sleep 2
+          done
+          pkill -f "net.neoforged" || true
+          pkill -f GradleWrapperMain || true
+          grep -E "BedWars|miniconsole|ERROR|Exception" server.log | grep -v DEBUG | head -n 60 || true
+          tail -n 40 server.log
+          grep -q "Done (" server.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: |
+            build.log
+            server.log
+            run/logs/latest.log
+
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: miniconsole-jar
+          path: build/libs/*.jar

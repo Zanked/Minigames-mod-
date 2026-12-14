@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "miniconsole:block/tv_yellow"
+    },
+    "facing=west": {
+      "model": "miniconsole:block/tv_yellow",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "miniconsole:block/tv_yellow",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "miniconsole:block/tv_yellow",
+      "y": 270
+    }
+  }
+}
