@@ -82,7 +82,8 @@ public final class GoalPlanner {
                 case ECONOMIST -> s.second > 600 ? 35 : 15;
                 case DEFENDER -> s.ownBedAlive ? 8 : 50;
             };
-            if (s.second > 900) attack += 10;            // к середине матча все становятся агрессивнее
+            // чем дольше матч, тем агрессивнее (никто не сидит на базе до конца)
+            if (s.second > 600) attack += Math.min(40, (s.second - 600) / 15.0);
             if (!s.ownBedAlive) attack += 15;             // терять нечего
             if (s.armorTier == 0 && s.second > 240) attack -= 15; // без брони лезть рано
         }

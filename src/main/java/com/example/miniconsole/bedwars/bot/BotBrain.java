@@ -174,6 +174,7 @@ public final class BotBrain {
             return;
         }
         if (age % 5 == 0) pickup();
+        if (age % 100 == 37) shareWithMates();
         if (--thinkTimer <= 0) {
             think();
             thinkTimer = diff.reactionTicks + rng.nextInt(5);
@@ -1227,6 +1228,35 @@ public final class BotBrain {
         } else if (bot.getY() > climbStandY + 1.05) {
             BlockPos under = new BlockPos(Mth.floor(bot.getX()), climbStandY, Mth.floor(bot.getZ()));
             if (placeBlock(under, Material.BRIDGE, true)) climbStandY++;
+        }
+    }
+
+    /** Богатый бот делится с бедным тиммейтом рядом — как игроки, которые кидают друг другу железо. */
+    private void shareWithMates() {
+        int iron = s.money(Currency.IRON), gold = s.money(Currency.GOLD);
+        if (iron < 120 && gold < 30) return;
+        for (Participant p : team().members) {
+            if (p == me || !p.bot || p.botState == null) continue;
+            BotEntity b = m.botEntity(p);
+            if (b == null || b.distanceTo(bot) > 8) continue;
+            BotState o = p.botState;
+            boolean gave = false;
+            if (iron >= 120 && o.money(Currency.IRON) < 40) {
+                s.wallet.merge(Currency.IRON, -64, Integer::sum);
+                o.wallet.merge(Currency.IRON, 64, Integer::sum);
+                gave = true;
+            }
+            if (gold >= 30 && o.money(Currency.GOLD) < 12) {
+                s.wallet.merge(Currency.GOLD, -16, Integer::sum);
+                o.wallet.merge(Currency.GOLD, 16, Integer::sum);
+                gave = true;
+            }
+            if (gave) {
+                bot.getLookControl().setLookAt(b, 30f, 30f);
+                bot.swing(InteractionHand.MAIN_HAND, true);
+                level.playSound(null, bot.blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.4f, 1.2f);
+                return;
+            }
         }
     }
 

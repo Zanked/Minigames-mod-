@@ -64,6 +64,21 @@ public final class PurchasePlanner {
             return Purchase.of(Offer.POTION_SPEED);
         // 11. добрать шерсть до цели
         if (s.wool < woolGoal && afford(s, Offer.WOOL)) return Purchase.of(Offer.WOOL);
+        // 12. «богатый» — тратит лишнее, как живой игрок, а не копит тысячи железа
+        if (s.money(Currency.IRON) >= 100) {
+            if (s.fireballs < 4 && afford(s, Offer.FIRE_CHARGE)) return Purchase.of(Offer.FIRE_CHARGE);
+            if (s.endStone < 24 && afford(s, Offer.END_STONE)) return Purchase.of(Offer.END_STONE);
+            if (s.wool < 64 && afford(s, Offer.WOOL)) return Purchase.of(Offer.WOOL);
+            if (!s.shears && afford(s, Offer.SHEARS)) return Purchase.of(Offer.SHEARS);
+            if (s.pickTier < 3 && afford(s, Offer.PICKAXE, s.pickTier)) return Purchase.of(Offer.PICKAXE);
+        }
+        if (s.money(Currency.GOLD) >= 20) {
+            if (s.gapples < 4 && afford(s, Offer.GOLDEN_APPLE)) return Purchase.of(Offer.GOLDEN_APPLE);
+            if (s.tnt < 3 && afford(s, Offer.TNT)) return Purchase.of(Offer.TNT);
+            if (s.bowTier < 2 && afford(s, Offer.BOW_POWER)) return Purchase.of(Offer.BOW_POWER);
+            if (s.bowTier >= 1 && s.arrows < 24 && afford(s, Offer.ARROWS)) return Purchase.of(Offer.ARROWS);
+            if (s.pickTier < 4 && afford(s, Offer.PICKAXE, s.pickTier)) return Purchase.of(Offer.PICKAXE);
+        }
         return null;
     }
 
