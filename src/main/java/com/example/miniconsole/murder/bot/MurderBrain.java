@@ -87,7 +87,7 @@ public final class MurderBrain {
     private MurderParticipant victim;
     private int stalkStart, strikeStart, killCooldownUntil, aggressiveUntil;
     private Vec3 escapeFrom, huntTarget;
-    private int huntUntil;
+    private int huntUntil, chasePause;
 
     MurderBrain(MurderBot bot, MurderMatch m, MurderParticipant me) {
         this.bot = bot;
@@ -305,7 +305,7 @@ public final class MurderBrain {
             int witnesses = witnesses(s.body);
             boolean armedVictim = armed.contains(s.p.id);
             double score = s.dist + witnesses * 25 + (armedVictim ? 18 : 0);
-            boolean ok = witnesses == 0 || aggressive || rng.nextDouble() > diff.murderPatience + 0.08;
+            boolean ok = witnesses == 0 || aggressive;
             if (ok && score < bestScore) {
                 bestScore = score;
                 best = s.p;
@@ -587,7 +587,7 @@ public final class MurderBrain {
             case NORMAL -> 5;
             case HARD -> 6.5;
         };
-        if (d < strikeRange && (witnesses(vb) == 0 || m.lastMinute() || age < aggressiveUntil || rng.nextDouble() > diff.murderPatience)) {
+        if (d < strikeRange && age % 8 == 0 && (m.lastMinute() || age < aggressiveUntil || okToStrike(vb))) {
             act = Act.STRIKE;
             strikeStart = age;
             return;
@@ -595,6 +595,12 @@ public final class MurderBrain {
         // подходит как обычный игрок: шагом, иногда глядя по сторонам
         goTo(vb.position(), d > 14 ? 1.15 : 0.95, 2.0);
         if (rng.nextFloat() < 0.05f) look();
+    }
+
+    /** Нет свидетелей — бьём; один свидетель — только нетерпеливый убийца и редко. */
+    private boolean okToStrike(LivingEntity vb) {
+        int w = witnesses(vb);
+        return w == 0 || w == 1 && rng.nextDouble() > diff.murderPatience + 0.55;
     }
 
     private void strike() {
@@ -655,11 +661,11 @@ public final class MurderBrain {
         bot.hold(ItemStack.EMPTY);
         escapeFrom = bot.position();
         int calm = switch (diff) {
-            case EASY -> 260;
-            case NORMAL -> 360;
-            case HARD -> 300;
+            case EASY -> 520;
+            case NORMAL -> 440;
+            case HARD -> 360;
         };
-        killCooldownUntil = age + (m.lastMinute() ? 60 : calm);
+        killCooldownUntil = age + (m.lastMinute() ? 60 : calm + rng.nextInt(200));
         victim = null;
         act = Act.ESCAPE;
         navTarget = null;
@@ -695,11 +701,19 @@ public final class MurderBrain {
             wander(false);
             return;
         }
-        goTo(best.position(), 1.3, 1.2);
+        if (age < chasePause) {
+            look();
+            return;
+        }
+        goTo(best.position(), bd < 8 ? 1.25 : 1.05, 1.2);
         if (bd <= 2.8 && attackCd <= 0) {
             bot.swing(InteractionHand.MAIN_HAND, true);
-            attackCd = 12 + rng.nextInt(4);
-            if (rng.nextDouble() < (diff == MurderDifficulty.EASY ? 0.65 : 0.85)) m.melee(me, m.participant(best));
+            attackCd = 14 + rng.nextInt(6);
+            MurderParticipant target = m.participant(best);
+            if (rng.nextDouble() < (diff == MurderDifficulty.EASY ? 0.5 : 0.7)) {
+                m.melee(me, target);
+                if (target != null && target.role == Role.INFECTED) chasePause = age + 40 + rng.nextInt(40); // «попал», отдышался
+            }
             if (rng.nextFloat() < 0.1f) m.chat.say(me, Topic.INFECTED_GROWL, 0.3, false);
         }
     }

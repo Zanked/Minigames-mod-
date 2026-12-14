@@ -113,7 +113,7 @@ public final class MurderCore {
         public static final int SWORD_THROW_COOLDOWN = 100;       // 5 с
         public static final int SWORD_FLIGHT_TICKS = 30;
         public static final int LAST_MINUTE = 60;                 // секунд до конца — компас убийце
-        public static final int INFECTED_RESPAWN = 60;
+        public static final int INFECTED_RESPAWN = 100;
         public static final int EVENT_FIRST = 50 * 20;
         public static final int EVENT_GAP_MIN = 45 * 20;
         public static final int EVENT_GAP_MAX = 75 * 20;
