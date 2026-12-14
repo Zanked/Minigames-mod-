@@ -47,7 +47,7 @@ import java.util.UUID;
  * </ul>
  */
 public final class MurderBrain {
-    private enum Act { WANDER, GOLD, GROUP, FLEE, HIDE, GET_BOW, SHOOT, PATROL, INVESTIGATE, FOLLOW, BLEND, STALK, STRIKE, ESCAPE, EVADE, CHASE }
+    private enum Act { WANDER, GOLD, GROUP, FLEE, HIDE, GET_BOW, SHOOT, PATROL, INVESTIGATE, FOLLOW, BLEND, STALK, STRIKE, ESCAPE, EVADE, CHASE, HUNT }
 
     private final MurderBot bot;
     private final MurderMatch m;
@@ -86,7 +86,8 @@ public final class MurderBrain {
     // убийца
     private MurderParticipant victim;
     private int stalkStart, strikeStart, killCooldownUntil, aggressiveUntil;
-    private Vec3 escapeFrom;
+    private Vec3 escapeFrom, huntTarget;
+    private int huntUntil;
 
     MurderBrain(MurderBot bot, MurderMatch m, MurderParticipant me) {
         this.bot = bot;
@@ -317,7 +318,38 @@ public final class MurderBrain {
             return;
         }
         if (act == Act.STALK && victim != null && victim.active() && age - stalkStart < 400) return; // идём по следу
-        act = rng.nextFloat() < 0.5f && nearestGold(20) != null ? Act.GOLD : Act.BLEND;
+        if (aggressive) {
+            // компас последней минуты: идём к ближайшей жертве
+            MurderParticipant near = null;
+            double nd = 1e9;
+            for (MurderParticipant p : m.participants.values()) {
+                if (!p.active() || !p.role.good()) continue;
+                LivingEntity b = m.body(p);
+                if (b != null && bot.distanceTo(b) < nd) {
+                    nd = bot.distanceTo(b);
+                    near = p;
+                }
+            }
+            if (near != null) {
+                if (victim != near) stalkStart = age;
+                victim = near;
+                act = Act.STALK;
+                return;
+            }
+        }
+        if (act == Act.HUNT && huntTarget != null && age < huntUntil) return;
+        if (rng.nextFloat() < 0.3f && nearestGold(16) != null) {
+            act = Act.GOLD;
+            return;
+        }
+        // ищет людей там, где их видел, или обходит дом
+        List<Vec3> seen = new ArrayList<>();
+        for (MurderParticipant p : m.participants.values())
+            if (p.active() && p.role.good() && lastSeen.containsKey(p.id)) seen.add(lastSeen.get(p.id));
+        huntTarget = !seen.isEmpty() && rng.nextFloat() < 0.6f ? seen.get(rng.nextInt(seen.size()))
+                : m.waypoints.get(rng.nextInt(m.waypoints.size()));
+        huntUntil = age + 200 + rng.nextInt(160);
+        act = Act.HUNT;
     }
 
     /** Сколько людей (кроме жертвы и напарника) увидят нападение. */
@@ -367,6 +399,12 @@ public final class MurderBrain {
             case STRIKE -> strike();
             case ESCAPE, EVADE -> escape();
             case CHASE -> chase();
+            case HUNT -> {
+                if (huntTarget == null || goTo(huntTarget, 1.05, 2.0)) {
+                    look();
+                    if (age % 20 == 0) thinkTimer = 0;
+                }
+            }
         }
         if (act != Act.SHOOT && act != Act.STRIKE && act != Act.CHASE && !(me.role == Role.INFECTED)) {
             if (!bot.getMainHandItem().isEmpty() && !bot.isUsingItem()) bot.hold(ItemStack.EMPTY);

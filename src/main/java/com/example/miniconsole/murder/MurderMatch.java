@@ -188,6 +188,10 @@ public final class MurderMatch {
         botOwner.put(b.getUUID(), p.id);
         PlayerTeam hidden = server.getScoreboard().getPlayerTeam("mm_hidden");
         if (hidden != null) server.getScoreboard().addPlayerToTeam(b.getScoreboardName(), hidden);
+        if (p.role == Role.DETECTIVE || p.role == Role.SURVIVOR) {
+            p.hasBow = true;
+            p.arrows = 1;
+        }
         refreshBotHands(p);
     }
 
@@ -372,7 +376,7 @@ public final class MurderMatch {
     public void melee(MurderParticipant attacker, MurderParticipant victim) {
         if (attacker == null || victim == null || attacker == victim || !attacker.active() || !victim.active()) return;
         if (!attacker.role.killer() || !victim.role.good()) return;
-        if (!prepared() && attacker.role == Role.MURDERER) return;
+        if (!prepared() && attacker.role.killer()) return;
         kill(victim, attacker, Cause.SWORD);
     }
 
@@ -419,6 +423,8 @@ public final class MurderMatch {
             if (victim.role == Role.SURVIVOR && killer != null && killer.role == Role.INFECTED) {
                 stats.infections++;
                 victim.role = Role.INFECTED;
+                victim.hasBow = false;
+                victim.arrows = 0;
                 broadcast("§2" + victim.name + " §7заражён! Выживших: §a" + aliveGood());
                 infectedRespawn(victim, 20);
                 checkOutcome();
