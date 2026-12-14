@@ -97,8 +97,8 @@ public final class DustMap {
         p.palm(42f, 1f, 102f, 6.2f);
         p.palm(76f, 1f, 102.5f, 5.8f);
         p.palm(43f, 1f, 112f, 5.4f);
-        p.crateStack(48f, 1f, 104f, 1.2f, 2);
-        p.crate(49.3f, 1f, 104.1f, 1.1f, 1.1f);
+        p.crateStack(42.4f, 1f, 105.6f, 1.2f, 2);
+        p.crate(42.5f, 1f, 107.0f, 1.1f, 1.1f);
         p.crateStack(70f, 1f, 104.5f, 1.2f, 1);
         p.barrel(73.5f, 1f, 107f, 0x4E7FA5);
         p.barrel(74.2f, 1f, 107.8f, 0xB5523E);

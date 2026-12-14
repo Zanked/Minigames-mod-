@@ -117,6 +117,7 @@ public class FpsScreen extends Screen implements Platform {
         lastNanos = now;
         Window win = minecraft.getWindow();
         int fbW = win.getWidth(), fbH = win.getHeight();
+        if (fbW < 32 || fbH < 32) return; // окно свёрнуто
         double cx = minecraft.mouseHandler.xpos(), cy = minecraft.mouseHandler.ypos();
         if (locked) app.mouseMoved((float) (cx - lastMx), (float) (cy - lastMy));
         lastMx = cx;

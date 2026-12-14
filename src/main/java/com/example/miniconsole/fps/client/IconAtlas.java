@@ -245,31 +245,45 @@ public final class IconAtlas implements Platform.Icons, AutoCloseable {
                     hgt[j * n + i] = h;
                 }
             }
+            // классы пикселей: 0 — пусто, 1 — пол, 2 — препятствие (ящики, стены), 3 — здание
+            byte[] cls = new byte[n * n];
             for (int j = 0; j < n; j++) {
                 for (int i = 0; i < n; i++) {
                     float x = x0 + (i + 0.5f) / res, z = z0 + (j + 0.5f) / res;
                     float h = hgt[j * n + i];
                     int gxI = (int) Math.floor(x), gzI = (int) Math.floor(z);
                     float floor = gxI >= 0 && gzI >= 0 && gxI < map.gw && gzI < map.gd ? map.floorAt(gxI, gzI) : -99;
+                    byte c;
+                    if (h < -5) c = 0;
+                    else if (h > 4.3f) c = 3;
+                    else if (floor < -50 || floor > 4.3f || h - floor > 0.45f) c = 2;
+                    else c = 1;
+                    cls[j * n + i] = c;
+                }
+            }
+            for (int j = 0; j < n; j++) {
+                for (int i = 0; i < n; i++) {
+                    float x = x0 + (i + 0.5f) / res, z = z0 + (j + 0.5f) / res;
+                    int k = j * n + i;
                     int c;
-                    if (h < -5 || floor < -50) c = 0x00000000;
-                    else if (h - floor > 3.2f) c = 0xFF262C3A; // здания
-                    else if (h - floor > 0.45f) c = 0xFF3A4254; // ящики, стены
-                    else {
-                        float k = Math.max(0, Math.min(1, (floor + 0.5f) / 4f));
-                        int base = mix(0xFF6E7890, 0xFF8E98AE, k);
-                        // контур у перепада высоты
-                        boolean edge = false;
-                        for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                            int ii = i + d[0], jj = j + d[1];
-                            if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
-                            if (hgt[jj * n + ii] - h > 0.45f) edge = true;
+                    switch (cls[k]) {
+                        case 1 -> {
+                            float t = Math.max(0, Math.min(1, (hgt[k] + 0.3f) / 3.5f));
+                            c = mix(0xFF7F8AA2, 0xFFA3AEC4, t);
+                            boolean edge = false;
+                            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                                int ii = i + d[0], jj = j + d[1];
+                                if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+                                if (cls[jj * n + ii] >= 2) edge = true;
+                            }
+                            if (edge) c = 0xFFDCE3F0;
+                            if (map.siteA != null && map.siteA.contains(x, z) || map.siteB != null && map.siteB.contains(x, z)) c = mix(c, 0xFFE0B050, 0.3f);
                         }
-                        c = edge ? 0xFFC9D2E4 : base;
+                        case 2 -> c = 0xFF566079;
+                        case 3 -> c = 0xFF3A4255;
+                        default -> c = 0;
                     }
-                    if (map.siteA != null && map.siteA.contains(x, z) && (c & 0xFF000000) != 0 && c != 0xFF262C3A) c = mix(c, 0xFFD9A441, 0.35f);
-                    if (map.siteB != null && map.siteB.contains(x, z) && (c & 0xFF000000) != 0 && c != 0xFF262C3A) c = mix(c, 0xFFD9A441, 0.35f);
-                    px[j * n + i] = c;
+                    px[k] = c;
                 }
             }
             radarW = radarH = n;

@@ -120,7 +120,7 @@ public final class FpsRenderer implements AutoCloseable {
         ensureTargets(w, h);
         float aspect = (float) w / h;
         proj.setPerspective((float) Math.toRadians(f.fov), aspect, 0.05f, 1600f);
-        vmProj.setPerspective((float) Math.toRadians(f.vmFov), aspect, 0.01f, 10f);
+        vmProj.setPerspective((float) Math.toRadians(f.vmFov), aspect, 0.12f, 10f);
         view.identity().rotateX(f.pitch).rotateY(f.yaw).translate(-f.x, -f.y, -f.z);
         proj.mul(view, tmp);
         frustum.set(tmp);

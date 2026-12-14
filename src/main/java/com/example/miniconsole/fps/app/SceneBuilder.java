@@ -198,9 +198,9 @@ public final class SceneBuilder {
         // камера
         out.identity().translate(f.x, f.y, f.z).rotY(-f.yaw).rotX(-f.pitch);
         System.arraycopy(out.matrix(), 0, base, 0, 12);
-        float vx = pistol ? 0.11f : 0.135f, vy = pistol ? -0.125f : -0.155f, vz = pistol ? -0.36f : -0.37f;
+        float vx = pistol ? 0.11f : 0.16f, vy = pistol ? -0.125f : -0.185f, vz = pistol ? -0.37f : -0.5f;
         // прицеливание: оружие к центру
-        float ax = 0f, ay = pistol ? -0.1f : -0.108f, az = pistol ? -0.34f : -0.3f;
+        float ax = 0f, ay = pistol ? -0.1f : -0.108f, az = pistol ? -0.34f : -0.36f;
         vx = MathUtil.lerp(vx, ax, adsBlend);
         vy = MathUtil.lerp(vy, ay, adsBlend);
         vz = MathUtil.lerp(vz, az, adsBlend);
@@ -208,6 +208,8 @@ public final class SceneBuilder {
         vy += bobY + s.vmSwayY * (1 - adsBlend * 0.7f) - sw * 0.28f - rc * 0.05f - p.animLand * 0.03f - p.crouch * 0.008f;
         vz += kick * 0.04f * recoilK;
         out.translate(vx, vy, vz);
+        // ствол чуть к центру и вверх: приклад уходит за край экрана
+        if (!pistol && w.gun()) out.rotY(0.07f * (1 - adsBlend)).rotX(0.05f * (1 - adsBlend));
         out.rotY(sprintBlend * 0.55f).rotX(-sprintBlend * 0.25f);
         out.translate(0, -sprintBlend * 0.05f, 0);
         out.rotX(kick * 0.09f * recoilK - sw * 0.7f - rc * 0.28f);

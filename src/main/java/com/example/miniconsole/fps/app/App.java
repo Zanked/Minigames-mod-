@@ -54,6 +54,7 @@ public final class App {
         updateLanguage();
         menus = new Menus(this);
         hud = new Hud(this);
+        platform.sounds().setMasterVolume(settings.master);
         startLoading();
     }
 

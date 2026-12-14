@@ -312,7 +312,7 @@ public final class Hud {
         Team.Squad mine = s.human.squad;
         String time;
         float secs = m.phase == Match.Phase.FREEZE ? Math.max(0, m.phaseTime) : m.phase == Match.Phase.LIVE ? Math.max(0, m.roundTime) : 0;
-        if (m.cfg.mode != Mode.COMPETITIVE && m.phase == Match.Phase.LIVE) secs = Math.max(0, m.roundTime);
+        if (m.cfg.mode != Mode.COMPETITIVE) secs = m.time; // без раундов — сколько идёт матч
         int sec = (int) Math.ceil(secs);
         time = (sec / 60) + ":" + String.format("%02d", sec % 60);
         panel(ui, cx - 60, y, 120, 46, 0xC0161B28);
@@ -320,7 +320,7 @@ public final class Hud {
             float p = 0.5f + 0.5f * (float) Math.sin(ui.time * (m.bombTimer < 10 ? 14 : 6));
             ui.rect(cx - 16, y + 12, 32, 22, 5, Ui.mix(0xFF7A2020, 0xFFFF4A3A, p));
             ui.rect(cx - 10, y + 17, 20, 6, 2, 0xFF2A1010);
-        } else ui.text(time, cx, y + 9, 26, sec <= 10 && m.phase == Match.Phase.LIVE ? RED : TEXT, Ui.CENTER, true);
+        } else ui.text(time, cx, y + 9, 26, sec <= 10 && m.phase == Match.Phase.LIVE && m.cfg.mode == Mode.COMPETITIVE ? RED : TEXT, Ui.CENTER, true);
         if (m.cfg.mode == Mode.COMPETITIVE || m.cfg.mode == Mode.TDM) {
             int blue = m.cfg.mode == Mode.TDM ? teamKills(Team.Squad.BLUE) : m.scoreBlue;
             int red = m.cfg.mode == Mode.TDM ? teamKills(Team.Squad.RED) : m.scoreRed;
