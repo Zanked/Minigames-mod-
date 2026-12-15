@@ -28,9 +28,18 @@ final class RunBot {
                 continue;
             }
             // вагон с трапом мешает только тем, кто уже проехал начало трапа и остался внизу
-            boolean wall = o.kind == RunTrack.BLOCK || o.kind == RunTrack.TRAIN && g.y < 1.0F && (!o.ramp || g.z > s + 0.6F);
+            boolean wall = o.kind == RunTrack.BLOCK || o.kind == RunTrack.DUSTWALL
+                    || o.kind == RunTrack.TRAIN && g.y < 1.0F && (!o.ramp || g.z > s + 0.6F);
             if (wall) {
                 best = Math.min(best, Math.max(0, s - g.z));
+            }
+        }
+        // снаряды босса, которые вот-вот упадут в эту полосу
+        for (RunGame.Shot sh : g.shots) {
+            if (sh.lane == lane || sh.lane2 == lane) {
+                if (sh.kind == RunTrack.DUSTWALL) {
+                    best = Math.min(best, Math.max(0, sh.z - g.z));
+                }
             }
         }
         return best;
@@ -76,11 +85,14 @@ final class RunBot {
             }
         }
         for (RunTrack.Obstacle o : g.track.obstacles) {
-            if (o.lane != g.lane || g.smashed(o) || o.kind != RunTrack.BARRIER && o.kind != RunTrack.BAR) {
+            boolean low = o.kind == RunTrack.BARRIER || o.kind == RunTrack.PILE || o.kind == RunTrack.ROLLER;
+            if (o.lane != g.lane || g.smashed(o) || !low && o.kind != RunTrack.BAR) {
                 continue;
             }
             float d = o.z - g.z;
-            if (d < 0 || d > g.speed * 0.27F + 0.4F || o.id == ignored) {
+            // клубок катится навстречу: сближение быстрее
+            float closing = g.speed + (o.kind == RunTrack.ROLLER ? 7.0F : 0.0F);
+            if (d < 0 || d > closing * 0.27F + 0.4F || o.id == ignored) {
                 continue;
             }
             // слабый соперник иногда зевает
@@ -91,7 +103,7 @@ final class RunBot {
                     continue;
                 }
             }
-            if (o.kind == RunTrack.BARRIER) {
+            if (low) {
                 if (g.grounded) {
                     g.jump();
                 }

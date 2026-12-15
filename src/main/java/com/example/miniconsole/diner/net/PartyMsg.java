@@ -24,12 +24,21 @@ public record PartyMsg(int op, int game, int arg, byte[] data) {
     public static final int C_SETTINGS = 5;   // только хозяин; data — настройки
     public static final int C_DATA = 6;       // arg — кому: ALL, 0 — хозяину, иначе место игрока
     public static final int C_REOPEN = 7;     // хозяин: матч окончен, комната снова ждёт
+    public static final int C_RECORD = 8;     // arg — таблица рекордов, data — int результат (сервер хранит лучший)
+    public static final int C_RECORDS = 9;    // arg — таблица: прислать лучших
 
     public static final int S_ROOMS = 100;    // data — список комнат
     public static final int S_ROOM = 101;     // data — моя комната
     public static final int S_CLOSED = 102;   // меня больше нет в комнате; arg — причина R_*
     public static final int S_DENIED = 103;   // arg — причина R_*
     public static final int S_DATA = 104;     // arg — от кого (место)
+    public static final int S_RECORDS = 105;  // arg — таблица, data — список лучших
+
+    /** Таблицы рекордов сервера. */
+    public static final int B_RUN_SCORE = 0;
+    public static final int B_BOOM_WAVE = 1;
+    public static final int B_BOOM_WINS = 2;
+    public static final int BOARDS = 3;
 
     public static final int ALL = -1;
     public static final int MAX_DATA = 6000;

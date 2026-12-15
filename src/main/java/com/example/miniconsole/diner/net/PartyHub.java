@@ -57,6 +57,21 @@ public final class PartyHub {
         }
     }
 
+    /** Куда сохранять рекорды (строки «таблица\tигрок\tимя\tрезультат»). */
+    public interface Store {
+        List<String> load();
+
+        void save(List<String> lines);
+    }
+
+    static final int TOP = 10;
+
+    private record Rec(String name, int value) {
+    }
+
+    private final List<Map<String, Rec>> records = new ArrayList<>();
+    private Store store;
+    private boolean loaded;
     private final Map<Integer, Room> rooms = new LinkedHashMap<>();
     private final Map<String, Room> byPlayer = new HashMap<>();
     private final Map<String, long[]> rate = new HashMap<>();
@@ -84,6 +99,19 @@ public final class PartyHub {
             }
         }
         switch (m.op()) {
+            case PartyMsg.C_RECORD -> {
+                if (m.arg() >= 0 && m.arg() < PartyMsg.BOARDS && m.data().length == 4) {
+                    int v = ((m.data()[0] & 255) << 24) | ((m.data()[1] & 255) << 16) | ((m.data()[2] & 255) << 8) | (m.data()[3] & 255);
+                    if (v > 0 && v < 100_000_000 && record(m.arg(), player, name, v)) {
+                        out.send(player, new PartyMsg(PartyMsg.S_RECORDS, m.game(), m.arg(), top(m.arg(), player)));
+                    }
+                }
+            }
+            case PartyMsg.C_RECORDS -> {
+                if (m.arg() >= 0 && m.arg() < PartyMsg.BOARDS) {
+                    out.send(player, new PartyMsg(PartyMsg.S_RECORDS, m.game(), m.arg(), top(m.arg(), player)));
+                }
+            }
             case PartyMsg.C_LIST -> out.send(player, new PartyMsg(PartyMsg.S_ROOMS, m.game(), 0, list(m.game())));
             case PartyMsg.C_CREATE -> {
                 remove(player, PartyMsg.R_LEFT, out);
@@ -161,6 +189,96 @@ public final class PartyHub {
         }
     }
 
+    public void setStore(Store s) {
+        store = s;
+        loaded = false;
+    }
+
+    private Map<String, Rec> board(int b) {
+        if (!loaded) {
+            loaded = true;
+            records.clear();
+            if (store != null) {
+                try {
+                    for (String line : store.load()) {
+                        String[] f = line.split("\t");
+                        if (f.length == 4) {
+                            int bb = Integer.parseInt(f[0]);
+                            if (bb >= 0 && bb < PartyMsg.BOARDS) {
+                                board(bb).put(f[1], new Rec(f[2], Integer.parseInt(f[3])));
+                            }
+                        }
+                    }
+                } catch (RuntimeException ignored) {
+                    // испорченный файл — начинаем с чистой таблицы
+                }
+            }
+        }
+        while (records.size() <= b) {
+            records.add(new HashMap<>());
+        }
+        return records.get(b);
+    }
+
+    /** Запомнить результат, если он лучше прежнего. true — таблица изменилась. */
+    boolean record(int b, String player, String name, int v) {
+        Map<String, Rec> m = board(b);
+        Rec old = m.get(player);
+        if (old != null && old.value >= v) {
+            return false;
+        }
+        m.put(player, new Rec(name.length() > 32 ? name.substring(0, 32) : name, v));
+        // держим не больше 200 строк на таблицу: слабые результаты забываются
+        if (m.size() > 200) {
+            String worst = null;
+            int wv = Integer.MAX_VALUE;
+            for (Map.Entry<String, Rec> e : m.entrySet()) {
+                if (e.getValue().value < wv) {
+                    wv = e.getValue().value;
+                    worst = e.getKey();
+                }
+            }
+            m.remove(worst);
+        }
+        if (store != null) {
+            List<String> lines = new ArrayList<>();
+            for (int i = 0; i < records.size(); i++) {
+                for (Map.Entry<String, Rec> e : records.get(i).entrySet()) {
+                    lines.add(i + "\t" + e.getKey() + "\t" + e.getValue().name.replace('\t', ' ').replace('\n', ' ') + "\t" + e.getValue().value);
+                }
+            }
+            store.save(lines);
+        }
+        return true;
+    }
+
+    /** Лучшие TOP результатов таблицы и место игрока (0 — нет в таблице). */
+    byte[] top(int b, String player) {
+        Map<String, Rec> m = board(b);
+        List<Map.Entry<String, Rec>> l = new ArrayList<>(m.entrySet());
+        l.sort((x, y) -> Integer.compare(y.getValue().value, x.getValue().value));
+        int mine = 0;
+        int myValue = 0;
+        for (int i = 0; i < l.size(); i++) {
+            if (l.get(i).getKey().equals(player)) {
+                mine = i + 1;
+                myValue = l.get(i).getValue().value;
+            }
+        }
+        int place = mine;
+        int value = myValue;
+        return Wire.pack(o -> {
+            int n = Math.min(TOP, l.size());
+            o.writeByte(n);
+            for (int i = 0; i < n; i++) {
+                o.writeUTF(l.get(i).getValue().name);
+                o.writeInt(l.get(i).getValue().value);
+            }
+            o.writeShort(place);
+            o.writeInt(value);
+        });
+    }
+
     /** Игрок вышел с сервера. */
     public void forget(String player, Sender out) {
         remove(player, PartyMsg.R_LEFT, out);
@@ -168,6 +286,9 @@ public final class PartyHub {
     }
 
     public void clear() {
+        records.clear();
+        loaded = false;
+        store = null;
         rooms.clear();
         byPlayer.clear();
         rate.clear();

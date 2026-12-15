@@ -14,7 +14,11 @@ final class RunTrack {
     static final int BAR = 1;         // перекладина: подкатиться
     static final int BLOCK = 2;       // высокий ящик: обежать
     static final int TRAIN = 3;       // вагон: обежать или забраться по трапу и бежать по крыше
-    static final int KINDS = 4;
+    static final int PILE = 4;        // куча носков от пылесоса-босса: перепрыгнуть или обежать
+    static final int ROLLER = 5;      // клубок носков катится навстречу: перепрыгнуть
+    static final int DUSTWALL = 6;    // стена пыли (босс): только обежать
+    static final int GATE = 7;        // арка секретного прохода: вбежать в неё
+    static final int KINDS = 8;
 
     static final int COIN = 0;
     static final int MAGNET = 1;
@@ -22,6 +26,16 @@ final class RunTrack {
     static final int ROCKET = 3;
     static final int DOUBLE = 4;
     static final int SOCK = 5;
+    static final int BOARD = 6;       // скейт: прыжки выше, один удар не страшен
+    static final int YARN = 7;        // клубок: пылесос отвлёкся
+    static final int SLOWMO = 8;      // замедление времени
+    static final int GOLD = 9;        // золотая рыбка (5 рыбок)
+    static final int CHEST = 10;      // сундучок
+    static final int BONUSES = 8;     // призы 1..8 выпадают на дорожке
+
+    /** Босс: каждые BOSS_EVERY метров пылесос злится на BOSS_LEN метров (обычных препятствий там нет). */
+    static final float BOSS_EVERY = 1000.0F;
+    static final float BOSS_LEN = 230.0F;
 
     static final float LANE = 1.6F;
     static final float ROOF = 1.5F;
@@ -67,10 +81,49 @@ final class RunTrack {
     /** Дорожка гонки заканчивается финишем (0 — бесконечная). */
     float finish;
     private float sinceBonus = 40.0F;
+    /** Боссы и секретные проходы (в гонке выключены: у всех участников одна и та же дорожка). */
+    boolean special;
+    private float secretNext;
+    /** Участки без препятствий (секретный проход): пары «от, до». */
+    private final List<float[]> calm = new ArrayList<>();
 
     RunTrack(long seed, int level) {
         this.level = Math.max(0, Math.min(2, level));
         this.rnd = new Random(seed);
+        this.secretNext = 380.0F + rnd.nextInt(260);
+    }
+
+    /** Идёт ли тут зона босса (z — расстояние). */
+    static boolean bossZone(float z) {
+        if (z < BOSS_EVERY - 12.0F) {
+            return false;
+        }
+        float k = (z + 12.0F) % BOSS_EVERY;
+        return k < BOSS_LEN + 24.0F;
+    }
+
+    /** Начало зоны босса номер n (1, 2, ...). */
+    static float bossStart(int n) {
+        return n * BOSS_EVERY;
+    }
+
+    private boolean calmAt(float z) {
+        if (special && bossZone(z)) {
+            return true;
+        }
+        for (float[] c : calm) {
+            if (z >= c[0] && z <= c[1]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Сделать участок без препятствий: уже построенные убираются (вызывает забег при входе в секретный проход). */
+    void makeCalm(float from, float to) {
+        calm.add(new float[]{from, to});
+        obstacles.removeIf(o -> o.kind != GATE && o.z + o.len >= from && o.z - RAMP <= to);
+        items.removeIf(c -> c.z >= from && c.z <= to);
     }
 
     static float laneX(int lane) {
@@ -97,6 +150,26 @@ final class RunTrack {
         next = z + gap + rnd.nextFloat() * 3.0F;
         if (finish > 0 && z > finish - 14.0F) {
             return;
+        }
+        if (calmAt(z)) {
+            // в зоне босса и в секретном проходе — только рыбки дугами
+            int l = rnd.nextInt(3);
+            for (int k = -2; k <= 2; k++) {
+                item(COIN, l, z + k * 1.25F, 0.55F);
+            }
+            for (int i = 0; i < 3; i++) {
+                busy[i] = Math.min(busy[i], z - gap);
+            }
+            return;
+        }
+        if (special && z >= secretNext && !bossZone(z + 40)) {
+            // арка секретного прохода: в свободной полосе, за ней 6 метров пусто
+            int l = rnd.nextInt(3);
+            if (busy[l] < z - 3.0F) {
+                add(GATE, l, z, 0.6F, false, false);
+                busy[l] = z + 6.0F;
+                secretNext = z + 650.0F + rnd.nextInt(450);
+            }
         }
         // чистая полоса переезжает только туда, где давно ничего не стоит
         if (rnd.nextFloat() < 0.4F) {
@@ -159,12 +232,23 @@ final class RunTrack {
         }
         if (sinceBonus > 90.0F && rnd.nextFloat() < 0.5F) {
             sinceBonus = 0;
-            int kind = 1 + rnd.nextInt(5);
+            int kind = 1 + rnd.nextInt(BONUSES);
             float at = z + gap * 0.5F;
             if (busy[safe] < at - 0.6F) {
                 item(kind, safe, at, 0.75F);
             }
         }
+    }
+
+    /** Препятствие от босса (или другое добавленное на ходу). */
+    Obstacle spawn(int kind, int lane, float z, float len) {
+        add(kind, lane, z, len, false, false);
+        return obstacles.get(obstacles.size() - 1);
+    }
+
+    /** Приз, добавленный на ходу (секретный проход). */
+    void spawnItem(int kind, int lane, float z, float y) {
+        item(kind, lane, z, y);
     }
 
     private void add(int kind, int lane, float z, float len, boolean ramp, boolean moving) {
@@ -194,5 +278,6 @@ final class RunTrack {
     void trim(float behind) {
         obstacles.removeIf(o -> o.z + o.len + 40.0F < behind);
         items.removeIf(c -> c.z < behind - 10.0F);
+        calm.removeIf(c -> c[1] < behind - 50.0F);
     }
 }

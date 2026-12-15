@@ -41,6 +41,20 @@ public final class RunProgress {
     public int raceWins;
     public int onlineWins;
 
+    // ---- уровень, сундучки, следы
+    public int xp;
+    /** Неоткрытые сундучки. */
+    public int chests;
+    /** Очки до следующего сундучка (за каждые 100 — сундучок). */
+    public int chestPts;
+    public List<Integer> trails = new ArrayList<>();
+    public int trail;
+    public int bosses;
+    public int secrets;
+    public int bestDistance;
+    /** Лучший результат, уже отправленный на сервер. */
+    public int sentBest;
+
     private transient Path file;
 
     public static RunProgress load(Path dir, String key) {
@@ -62,6 +76,15 @@ public final class RunProgress {
         }
         if (p.hats == null) {
             p.hats = new ArrayList<>();
+        }
+        if (p.trails == null) {
+            p.trails = new ArrayList<>();
+        }
+        p.xp = Math.max(0, p.xp);
+        p.chests = Math.max(0, Math.min(99, p.chests));
+        p.trail = Math.max(0, Math.min(8, p.trail));
+        if (p.trail != 0 && !p.trails.contains(p.trail)) {
+            p.trail = 0;
         }
         p.mode = Math.max(0, Math.min(3, p.mode));
         p.map = Math.max(0, Math.min(3, p.map));

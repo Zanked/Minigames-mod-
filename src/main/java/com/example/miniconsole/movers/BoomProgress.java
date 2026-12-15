@@ -35,6 +35,21 @@ public final class BoomProgress {
     /** Лучшая сложность ботов, на которой была победа (+1); 0 — ещё не побеждал. */
     public int bestLevel;
 
+    // ---- уровень, сундучки, косметика
+    public int xp;
+    public int chests;
+    public int chestPts;
+    public java.util.List<Integer> hats = new java.util.ArrayList<>();
+    public int hat;
+    public java.util.List<Integer> styles = new java.util.ArrayList<>();
+    /** Стиль конфетти моих взрывов. */
+    public int style;
+    public int bestWave;
+    public int sentWave;
+    public int sentWins;
+    /** Напарников-ботов в «Волнах». */
+    public int allies = 1;
+
     private transient Path file;
 
     public static BoomProgress load(Path dir, String key) {
@@ -51,8 +66,22 @@ public final class BoomProgress {
             p = new BoomProgress();
         }
         p.file = f;
-        p.map = Math.max(0, Math.min(4, p.map));
-        p.mode = Math.max(0, Math.min(3, p.mode));
+        p.map = Math.max(0, Math.min(BoomGame.MAPS - 1, p.map));
+        p.mode = Math.max(0, Math.min(BoomGame.MODES - 1, p.mode));
+        if (p.hats == null) {
+            p.hats = new java.util.ArrayList<>();
+        }
+        if (p.styles == null) {
+            p.styles = new java.util.ArrayList<>();
+        }
+        p.xp = Math.max(0, p.xp);
+        p.chests = Math.max(0, Math.min(99, p.chests));
+        if (p.hat != 0 && !p.hats.contains(p.hat)) {
+            p.hat = 0;
+        }
+        if (p.style != 0 && !p.styles.contains(p.style)) {
+            p.style = 0;
+        }
         p.level = Math.max(0, Math.min(3, p.level));
         p.bots = Math.max(1, Math.min(3, p.bots));
         return p;

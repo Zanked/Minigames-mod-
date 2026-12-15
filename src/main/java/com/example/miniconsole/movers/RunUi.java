@@ -20,6 +20,10 @@ public final class RunUi implements MSoft {
     static final int LOBBY = 5;
     static final int SHOP = 6;
     static final int HELP = 7;
+    static final int CHEST = 8;
+    static final int RECORDS = 9;
+    static final String[] TRAILS = {Tr.t("Без следа"), Tr.t("Искорки"), Tr.t("Огонёк"), Tr.t("Сердечки"), Tr.t("Снежинки"),
+            Tr.t("Неон"), Tr.t("Пузыри"), Tr.t("Звёздочки"), Tr.t("Радуга")};
 
     private static final String[] MODES = {Tr.t("Бесконечный"), Tr.t("Испытания"), Tr.t("Рыбный час"), Tr.t("Гонка")};
     private static final String[] MODE_INFO = {Tr.t("Беги, пока пылесос не догонит"), Tr.t("Пробеги цель и собери рыбок"),
@@ -61,6 +65,15 @@ public final class RunUi implements MSoft {
     private int swipeX;
     private int swipeY;
     private float sockT;
+    private final Meta.Chest chest = new Meta.Chest();
+    private final java.util.Random chestRnd = new java.util.Random();
+    private int chestBack = MENU;
+    private int levelBefore;
+    private int xpGain;
+    private int chestsGain;
+    private boolean serverBest;
+    private final int[] levels = new int[4];
+    private float recT;
 
     public RunUi(RunProgress p, MAudio audio, PartyClient net) {
         this.p = p;
@@ -158,7 +171,12 @@ public final class RunUi implements MSoft {
             switch (screen) {
                 case PLAY -> screen = PAUSE;
                 case PAUSE -> screen = PLAY;
-                case SETUP, HELP, SHOP -> screen = MENU;
+                case SETUP, HELP, SHOP, RECORDS -> screen = MENU;
+                case CHEST -> {
+                    if (!chest.active()) {
+                        screen = chestBack;
+                    }
+                }
                 case LOBBY -> {
                     net.leave();
                     screen = MENU;
@@ -233,6 +251,7 @@ public final class RunUi implements MSoft {
     }
 
     private void startOnline() {
+        java.util.Arrays.fill(levels, 0);
         online = true;
         me = net.slot;
         mapNow = Math.max(0, Math.min(MAPS.length - 1, net.settings.length > 0 ? net.settings[0] : 0));
@@ -309,6 +328,9 @@ public final class RunUi implements MSoft {
                     s[4] = in.readShort();      // рыбки
                     s[5] = in.readFloat();      // время финиша
                     s[6] = in.readFloat();      // скорость
+                    if (in.available() > 0) {
+                        levels[from] = in.readUnsignedByte();
+                    }
                     if (!peerSeen[from]) {
                         view.ghosts.removeIf(o -> o.slot == from);
                     }
@@ -334,6 +356,7 @@ public final class RunUi implements MSoft {
                 o.writeShort(g.fish);
                 o.writeFloat(g.finishTime);
                 o.writeFloat(g.over || g.countdown > 0 ? 0 : g.speed);
+                o.writeByte(Math.min(255, Meta.level(p.xp)));
             }));
         }
     }
@@ -377,7 +400,7 @@ public final class RunUi implements MSoft {
                     o.z = peer[i][0];
                 }
             }
-            o.name = names[i];
+            o.name = !bot && levels[i] > 0 ? "[" + levels[i] + "] " + names[i] : names[i];
             if (bot) {
                 RunGame g = rivals[i];
                 o.x = g.x + (i - 2) * 0.12F;
@@ -439,6 +462,31 @@ public final class RunUi implements MSoft {
         if ((ev & RunGame.E_CAUGHT) != 0) {
             audio.sfx("out", 0.7F, 1.0F);
         }
+        if ((ev & RunGame.E_BOSS) != 0) {
+            audio.sfx("round", 0.7F, 1.0F);
+            audio.sfx("out", 0.6F, 0.7F);
+        }
+        if ((ev & RunGame.E_BOSS_END) != 0) {
+            audio.sfx("fanfare", 1.1F, 0.9F);
+            view.burst(g.x, g.y + 1.0F, g.z + 1.0F, 30, 0xFFD23F);
+        }
+        if ((ev & RunGame.E_SHOT) != 0) {
+            audio.sfx("kick", 0.7F, 0.6F);
+        }
+        if ((ev & RunGame.E_LANDED) != 0) {
+            audio.sfx("fall", 1.3F, 0.5F);
+        }
+        if ((ev & RunGame.E_SECRET) != 0) {
+            audio.sfx("item", 0.7F, 1.0F);
+            audio.sfx("fanfare", 1.4F, 0.6F);
+        }
+        if ((ev & RunGame.E_GOLD) != 0) {
+            audio.sfx("coin", 1.5F, 0.8F);
+            view.burst(g.x, g.y + 0.7F, g.z + 0.3F, 8, 0xFFD23F);
+        }
+        if ((ev & RunGame.E_CHEST) != 0) {
+            audio.sfx("fanfare", 1.3F, 0.8F);
+        }
         if ((ev & RunGame.E_FINISH) != 0) {
             audio.sfx(g.success ? "fanfare" : "fail", 1.0F, 0.9F);
         }
@@ -474,6 +522,26 @@ public final class RunUi implements MSoft {
         }
         recorded = true;
         RunGame g = game;
+        levelBefore = Meta.level(p.xp);
+        boolean win = g.mode == RunGame.RACE && g.success && place() == 1 || g.mode == RunGame.MISSION && g.success;
+        xpGain = (int) (g.z / 8) + g.fish + g.bossesBeaten * 40 + g.secrets * 25 + (win ? 60 : 0) + g.perfectBosses * 30;
+        p.xp += xpGain;
+        p.chestPts += (int) (g.z / 20) + g.fish / 2 + (win ? 40 : 0);
+        chestsGain = g.chests;
+        while (p.chestPts >= 100) {
+            p.chestPts -= 100;
+            chestsGain++;
+        }
+        p.chests = Math.min(99, p.chests + chestsGain);
+        p.bosses += g.bossesBeaten;
+        p.secrets += g.secrets;
+        p.bestDistance = Math.max(p.bestDistance, (int) g.z);
+        serverBest = false;
+        if (g.mode == RunGame.ENDLESS && net != null && g.score > p.sentBest) {
+            p.sentBest = g.score;
+            net.submitRecord(com.example.miniconsole.diner.net.PartyMsg.B_RUN_SCORE, g.score);
+            serverBest = true;
+        }
         p.runs++;
         p.totalDistance += (int) g.z;
         p.fish += g.fish;
@@ -520,6 +588,7 @@ public final class RunUi implements MSoft {
         int rw = Math.round(W * k);
         int rh = Math.round(H * k);
         boolean frozen = screen == PAUSE && !online;
+        view.trail = p.trail;
         view.render(shown, game != null ? mapNow : p.map, rw, rh, frozen ? 0 : dt, me, p.fur, p.hat, game == null);
         c.pixels(0, view.r.px(), view.r.w, view.r.h, 0, 0, W, H);
         switch (screen) {
@@ -533,10 +602,64 @@ public final class RunUi implements MSoft {
                 pause(c);
             }
             case END -> end(c);
+            case CHEST -> chestScreen(c, dt);
+            case RECORDS -> {
+                recT -= dt;
+                if (recT <= 0 && net != null) {
+                    recT = 4.0F;
+                    net.askRecords(com.example.miniconsole.diner.net.PartyMsg.B_RUN_SCORE);
+                }
+                if (Meta.records(c, w, net, com.example.miniconsole.diner.net.PartyMsg.B_RUN_SCORE, Tr.t("Рекорды сервера"), Tr.t(" очков"), t)) {
+                    screen = MENU;
+                }
+            }
             default -> {
                 if (lobby.frame(c, net, dt) == PartyLobby.BACK) {
                     screen = MENU;
                 }
+            }
+        }
+    }
+
+    /** Открыть сундучок: награда сразу записывается в прогресс. */
+    private void openChest(int back) {
+        if (p.chests <= 0) {
+            return;
+        }
+        chestBack = back;
+        p.chests--;
+        Meta.Reward r = Meta.roll(chestRnd, p.hats, p.trails, TRAILS, Tr.t("рыбок"));
+        switch (r.kind()) {
+            case Meta.R_CASH -> p.fish += r.amount();
+            case Meta.R_XP -> p.xp += r.amount();
+            case Meta.R_HAT -> {
+                if (!p.hats.contains(r.id())) {
+                    p.hats.add(r.id());
+                }
+            }
+            default -> {
+                if (!p.trails.contains(r.id())) {
+                    p.trails.add(r.id());
+                }
+                p.trail = r.id();
+            }
+        }
+        p.save();
+        chest.start(r, p.chests);
+        screen = CHEST;
+        audio.sfx("click", 0.8F, 0.8F);
+    }
+
+    private void chestScreen(FCanvas c, float dt) {
+        if (!chest.active()) {
+            screen = chestBack;
+            return;
+        }
+        if (chest.frame(c, w, audio, dt, false)) {
+            if (p.chests > 0) {
+                openChest(chestBack);
+            } else {
+                screen = chestBack;
             }
         }
     }
@@ -565,7 +688,7 @@ public final class RunUi implements MSoft {
         w.centeredS(Tr.t("Убеги от робота-пылесоса"), W / 2, ly, W - 10, KWid.WHITE);
         int bw = Math.min(170, W - 20);
         int x = Math.max(6, Math.min((W - bw) / 2, W / 12));
-        int y = Math.min(ly + 16, H - 116);
+        int y = Math.min(ly + 16, H - 134);
         if (w.iconBtn(Tr.t("Бежать!"), KWid.I_PLAY, x, y, bw, 18, KWid.BUTTER)) {
             screen = SETUP;
         }
@@ -579,13 +702,28 @@ public final class RunUi implements MSoft {
             screen = HELP;
         }
         int half = (bw - 4) / 2;
-        if (w.btn(p.music ? Tr.t("Музыка: да") : Tr.t("Музыка: нет"), x, y + 80, half, 16, true, KWid.PAPER)) {
+        String ch = p.chests > 0 ? Tr.t("Сундучки: ") + p.chests : Tr.t("Сундучков нет");
+        if (w.btn(ch, x, y + 80, half, 16, p.chests > 0, p.chests > 0 && ((int) (t * 3) & 1) == 0 ? KWid.BUTTER : KWid.LAV)) {
+            openChest(MENU);
+        }
+        if (w.btn(Tr.t("Рекорды"), x + half + 4, y + 80, half, 16, true, KWid.LAV)) {
+            recT = 0;
+            screen = RECORDS;
+        }
+        if (w.btn(p.music ? Tr.t("Музыка: да") : Tr.t("Музыка: нет"), x, y + 98, half, 16, true, KWid.PAPER)) {
             p.music = !p.music;
             p.save();
             audio.music("music_menu");
         }
-        if (w.btn(Tr.t("Выход"), x + half + 4, y + 80, half, 16, true, KWid.PAPER)) {
+        if (w.btn(Tr.t("Выход"), x + half + 4, y + 98, half, 16, true, KWid.PAPER)) {
             exit = true;
+        }
+        // уровень игрока справа сверху (если есть место рядом с кнопками)
+        int lw = Math.min(130, W - x - bw - 16);
+        if (lw >= 90) {
+            Meta.levelPill(c, w, W - lw - 6, y, lw, p.xp);
+        } else if (y + 120 < H - 34) {
+            Meta.levelPill(c, w, x, y + 118, bw, p.xp);
         }
         String s = Tr.t("Рекорд: ") + p.best + "   " + Tr.t("Рыбки: ") + p.fish;
         w.centeredS(s, W / 2, H - 11, W - 8, KWid.WHITE);
@@ -644,7 +782,7 @@ public final class RunUi implements MSoft {
         w.header(Tr.t("Лавка · рыбки: ") + p.fish);
         int pw = Math.min(300, W - 12);
         int x = (W - pw) / 2;
-        int ph = Math.min(H - 28, 160);
+        int ph = Math.min(H - 28, 196);
         int y = 25;
         w.sticker(x, y, pw, ph, KWid.PAPER);
         int yy = y + 6;
@@ -680,6 +818,17 @@ public final class RunUi implements MSoft {
             p.hat = hatPick;
             p.save();
         }
+        yy += 17;
+        if (yy + 38 <= y + ph) {
+            trailPick = row(c, x, yy, pw, Tr.t("След"), TRAILS[trailPick], trailPick, TRAILS.length);
+            yy += 17;
+            boolean has = trailPick == 0 || p.trails.contains(trailPick);
+            String tl = p.trail == trailPick ? Tr.t("Выбран") : has ? Tr.t("Выбрать") : Tr.t("Только из сундучка");
+            if (yy + 36 <= y + ph && w.btn(tl, x + 8, yy, pw - 16, 15, has && p.trail != trailPick, KWid.LAV)) {
+                p.trail = trailPick;
+                p.save();
+            }
+        }
         if (w.btn(Tr.t("Назад"), W / 2 - 45, y + ph - 19, 90, 15, true, KWid.PAPER)) {
             p.save();
             screen = MENU;
@@ -687,6 +836,7 @@ public final class RunUi implements MSoft {
     }
 
     private int hatPick;
+    private int trailPick;
 
     private void help(FCanvas c) {
         int W = c.w();
@@ -694,14 +844,17 @@ public final class RunUi implements MSoft {
         w.header(Tr.t("Как играть"));
         int pw = Math.min(310, W - 12);
         int x = (W - pw) / 2;
-        int ph = Math.min(H - 28, 180);
+        int ph = Math.min(H - 28, 230);
         w.sticker(x, 25, pw, ph, KWid.PAPER);
         String[] lines = {Tr.t("A и D: смена полосы. W или пробел: прыжок. S: подкат."),
                 Tr.t("Можно и мышью: проведи в нужную сторону с зажатой кнопкой."),
                 Tr.t("Споткнулся? Пылесос рядом. Второй раз подряд он догонит."),
                 Tr.t("25 рыбок заряжают турбо: Shift, и котик сносит всё на пути."),
                 Tr.t("По трапу забегай на крышу вагона. Мигающий вагон едет навстречу."),
-                Tr.t("В гонке носок (клавиша E) насылает пыль на соперников.")};
+                Tr.t("В гонке носок (клавиша E) насылает пыль на соперников."),
+                Tr.t("Каждые 1000 м пылесос злится и стреляет носками: следи за красными метками!"),
+                Tr.t("Золотая арка ведёт в секретный проход: золотые рыбки и сундучок."),
+                Tr.t("Скейт держит один удар, клубок отвлекает пылесос, часы замедляют время.")};
         int y = 31;
         int limit = 25 + ph - 22;
         for (String s : lines) {
@@ -727,6 +880,15 @@ public final class RunUi implements MSoft {
             case "double" -> Tr.t("Двойные очки и рыбки");
             case "sock" -> Tr.t("Носок! Жми E");
             case "clean" -> Tr.t("Носок отвлёк пылесос");
+            case "boss" -> Tr.t("ПЫЛЕСОС ЗЛИТСЯ!");
+            case "boss_win" -> Tr.t("Пылесос выдохся! +сундучок");
+            case "boss_perfect" -> Tr.t("Ни царапины! Бонус очков");
+            case "secret" -> Tr.t("Секретный проход!");
+            case "chest" -> Tr.t("Сундучок!");
+            case "board" -> Tr.t("Скейт!");
+            case "board_broke" -> Tr.t("Скейт спас! И сломался");
+            case "yarn" -> Tr.t("Клубок! Пылесосу не до тебя");
+            case "slowmo" -> Tr.t("Замедление времени");
             default -> "";
         };
     }
@@ -830,7 +992,32 @@ public final class RunUi implements MSoft {
         yy = timer(c, Tr.t("Магнит"), g.magnet, 13.0F, 0xFFFF7068, yy);
         yy = timer(c, Tr.t("Ракета"), g.rocket, 7.1F, 0xFF7C9AFF, yy);
         yy = timer(c, "x2", g.doubleT, 9.0F, 0xFFC08CFF, yy);
+        yy = timer(c, Tr.t("Скейт"), g.board, 15.0F, 0xFF3CB4A0, yy);
+        yy = timer(c, Tr.t("Клубок"), g.yarnT, 8.0F, 0xFFE0609A, yy);
+        yy = timer(c, Tr.t("Замедление"), g.slowT, 6.0F, 0xFF4FA8E8, yy);
         timer(c, Tr.t("Турбо"), g.turboT, 3.0F, 0xFFFFC040, yy);
+        if (g.slowT > 0) {
+            int a = (int) (Math.min(1.0F, g.slowT) * 60);
+            c.fill(0, 30, 4, H - 30, a << 24 | 0x4FA8E8);
+            c.fill(W - 4, 30, 4, H - 30, a << 24 | 0x4FA8E8);
+        }
+        // босс: полоса «сколько ещё злиться»
+        if (g.bossT > 0) {
+            int bw = Math.min(160, W - pill * 2 - 60);
+            if (bw > 50) {
+                int bx = (W - bw) / 2;
+                w.pill(bx - 3, 4, bw + 6, 22);
+                w.centered(Tr.t("БОСС: пылесос ") + g.bossNo, W / 2, 6, bw, ((int) (t * 4) & 1) == 0 ? KWid.RED : KWid.WHITE);
+                float total = RunTrack.BOSS_LEN / Math.max(8.0F, g.speed) + 0.5F;
+                w.bar(bx, 17, bw, 6, g.bossT / Math.max(1.0F, total), 0xFFFF5050);
+            }
+        } else if (g.secretT > 0) {
+            int bw = Math.min(160, W - pill * 2 - 60);
+            if (bw > 50) {
+                w.pill((W - bw) / 2 - 3, 4, bw + 6, 13);
+                w.centered(Tr.t("Секретный проход"), W / 2, 6, bw, KWid.BUTTER);
+            }
+        }
         // турбо-шкала
         int tw = Math.min(110, W / 3);
         boolean ready = g.turbo >= RunGame.TURBO_NEED;
@@ -842,7 +1029,7 @@ public final class RunUi implements MSoft {
             w.logo(s, H / 2 - 30, 4.0F, KWid.BUTTER);
             w.centeredS(Tr.t("A D: полоса   W: прыжок   S: подкат"), W / 2, H / 2 + 16, W - 12, KWid.WHITE);
         } else if (g.popT > 0 && !g.pop.isEmpty()) {
-            w.centeredS(popText(g), W / 2, H / 4, W - 20, g.pop.equals("watch") ? KWid.RED : KWid.BUTTER);
+            w.centeredS(popText(g), W / 2, H / 4, W - 20, g.pop.equals("watch") || g.pop.equals("boss") ? KWid.RED : KWid.BUTTER);
         }
         if (g.danger > 0 && !g.over) {
             int a = (int) (70 + 50 * Math.sin(t * 9));
@@ -929,6 +1116,28 @@ public final class RunUi implements MSoft {
             w.centered(Tr.t("Рыбки: ") + g.fish + (g.lost > 0 ? Tr.t("  (рассыпано ") + g.lost + ")" : ""), W / 2, yy + 14, pw - 10, KWid.INK);
             w.centered(Tr.t("Очки: ") + g.score, W / 2, yy + 28, pw - 10, KWid.INK);
             w.centered(Tr.t("Всего в копилке: ") + p.fish, W / 2, yy + 42, pw - 10, KWid.MUTED);
+        }
+        // опыт, уровень, сундучки
+        int lvl = Meta.level(p.xp);
+        String xl = "+" + xpGain + Tr.t(" опыта") + (lvl > levelBefore ? Tr.t(" · новый уровень ") + lvl + "!" : "");
+        int infoY = y + 108;
+        if (infoY + 46 < H) {
+            w.pill(x, infoY, pw, 46);
+            w.centered(xl, W / 2, infoY + 3, pw - 8, lvl > levelBefore ? KWid.BUTTER : KWid.WHITE);
+            w.bar(x + 8, infoY + 14, pw - 16, 5, Meta.progress(p.xp), Meta.rankColor(lvl));
+            String extra = (g.bossesBeaten > 0 ? Tr.t("Боссов: ") + g.bossesBeaten + "  " : "") + (g.secrets > 0 ? Tr.t("Тайников: ") + g.secrets + "  " : "")
+                    + (chestsGain > 0 ? Tr.t("Сундучков: +") + chestsGain : "");
+            if (serverBest) {
+                int[] mine = net == null ? null : net.myPlace.get(com.example.miniconsole.diner.net.PartyMsg.B_RUN_SCORE);
+                extra = mine != null && mine[0] == 1 && mine[1] == g.score ? Tr.t("Лучший результат на сервере!") : Tr.t("Новый личный рекорд отправлен на сервер");
+            }
+            if (!extra.isEmpty()) {
+                w.centered(extra.trim(), W / 2, infoY + 22, pw - 8, KWid.WHITE);
+            }
+            if (p.chests > 0 && w.btn(Tr.t("Открыть сундучок (") + p.chests + ")", x + 20, infoY + 31, pw - 40, 13, true, KWid.BUTTER)) {
+                openChest(END);
+                return;
+            }
         }
         int by = y + 104 - 23;
         int half = (pw - 22) / 2;

@@ -25,9 +25,22 @@ final class RunView {
     private final MMesh[] chunks = new MMesh[VARIANTS];
     private final MMesh[][] trains = new MMesh[4][4];
     private final MMesh[] props = new MMesh[3];
+    private MMesh pile;
+    private MMesh roller;
+    private MMesh dust;
+    private MMesh gate;
+    private MMesh sock;
+    private MMesh skate;
+    private MMesh goldFish;
+    private MMesh chest;
+    /** Цвета следа за котиком: 0 — нет следа. */
+    static final int[][] TRAIL = {{}, {0xFFE060, 0xFFF4B0}, {0xFF7A2A, 0xFFC040, 0xFFF080},
+            {0xFF6FA8, 0xFFB0D0}, {0xFFFFFF, 0xCFE8FF}, {0x5FE8F0, 0xFF5CC8}, {0xA8E8FF, 0xFFFFFF}, {0xFFE27A, 0xFFFFFF, 0xC8A0FF},
+            {0xFF5C5C, 0xFFB03C, 0xFFF05C, 0x5CE07C, 0x5CB4FF, 0xB07CFF}};
+    int trail;
     private MMesh ramp;
     private MMesh fishMesh;
-    private final MMesh[] bonus = new MMesh[6];
+    private final MMesh[] bonus = new MMesh[11];
     private MMesh vacuum;
     private MMesh brush;
     private int map = -1;
@@ -175,6 +188,74 @@ final class RunView {
         bonus[RunTrack.ROCKET] = bonusMesh(0x5C7AE8, new float[][]{{-0.07F, -0.14F, 0.07F, 0.16F}, {-0.03F, 0.16F, 0.03F, 0.23F}, {-0.17F, -0.2F, -0.07F, -0.04F}, {0.07F, -0.2F, 0.17F, -0.04F}});
         bonus[RunTrack.DOUBLE] = bonusMesh(0xA05CD8, new float[][]{{-0.2F, 0.06F, -0.02F, 0.18F}, {0.02F, 0.06F, 0.2F, 0.18F}, {-0.2F, -0.18F, -0.02F, -0.06F}, {0.02F, -0.18F, 0.2F, -0.06F}});
         bonus[RunTrack.SOCK] = bonusMesh(0xF08AB4, new float[][]{{-0.1F, -0.04F, 0.06F, 0.22F}, {-0.1F, -0.18F, 0.18F, -0.04F}});
+        bonus[RunTrack.BOARD] = bonusMesh(0x3CB4A0, new float[][]{{-0.22F, -0.04F, 0.22F, 0.06F}, {-0.16F, -0.14F, -0.08F, -0.06F}, {0.08F, -0.14F, 0.16F, -0.06F}});
+        bonus[RunTrack.YARN] = bonusMesh(0xE0609A, new float[][]{{-0.14F, -0.14F, 0.14F, 0.14F}, {0.12F, -0.22F, 0.2F, -0.12F}});
+        bonus[RunTrack.SLOWMO] = bonusMesh(0x4FA8E8, new float[][]{{-0.03F, -0.02F, 0.03F, 0.18F}, {-0.03F, -0.02F, 0.15F, 0.04F}, {-0.2F, -0.22F, 0.2F, -0.18F}});
+        // препятствия босса и арка
+        pile = new MMesh();
+        int[] sockCol = {0xF08AB4, 0x7CC8F0, 0xF7D774, 0x9FE0B8, 0xFFFFFF};
+        Random pr = new Random(7);
+        for (int i = 0; i < 9; i++) {
+            float px = -0.55F + pr.nextFloat() * 1.1F;
+            float pz = 0.05F + pr.nextFloat() * 0.5F;
+            float py = i < 5 ? 0 : 0.18F;
+            int c = sockCol[i % sockCol.length];
+            pile.box(px - 0.18F, py, pz - 0.08F, px + 0.18F, py + 0.22F, pz + 0.08F, c, 0);
+            pile.box(px + 0.1F, py, pz - 0.08F, px + 0.22F, py + 0.12F, pz + 0.2F, MArt.mixc(c, 0, 0.15F), 0);
+        }
+        pile.finish();
+        roller = new MMesh();
+        roller.box(-0.36F, 0.0F, -0.2F, 0.36F, 0.72F, 0.2F, 0xE0609A, 0);
+        roller.box(-0.36F, 0.16F, -0.36F, 0.36F, 0.56F, 0.36F, 0xE0609A, 0);
+        roller.box(-0.2F, 0.0F, -0.36F, 0.2F, 0.72F, 0.36F, 0xE0609A, 0);
+        roller.box(-0.38F, 0.3F, -0.38F, 0.38F, 0.36F, 0.38F, 0xFFB0D0, 0);
+        roller.box(-0.03F, 0.0F, -0.38F, 0.03F, 0.74F, 0.38F, 0xFFB0D0, 0);
+        roller.finish();
+        dust = new MMesh();
+        for (int i = 0; i < 7; i++) {
+            float dx = -0.66F + i * 0.22F;
+            float dh = 1.9F + (i % 3) * 0.3F;
+            dust.box(dx - 0.13F, 0, 0.1F + (i % 2) * 0.12F, dx + 0.13F, dh, 0.5F + (i % 2) * 0.12F, i % 2 == 0 ? 0xB8AEC4 : 0xA49AB4, 0);
+        }
+        dust.box(-0.7F, 0.6F, 0.2F, 0.7F, 1.4F, 0.45F, 0x9A90AA, 0);
+        dust.finish();
+        gate = new MMesh();
+        int gc = 0xF2C94C;
+        for (int sd = -1; sd <= 1; sd += 2) {
+            gate.box(sd * 0.78F - 0.1F, 0, 0, sd * 0.78F + 0.1F, 2.2F, 0.25F, gc, 0);
+            gate.box(sd * 0.78F - 0.14F, 0, -0.04F, sd * 0.78F + 0.14F, 0.2F, 0.29F, MArt.mixc(gc, 0, 0.3F), 0);
+        }
+        gate.box(-0.9F, 2.2F, -0.02F, 0.9F, 2.45F, 0.27F, gc, 0);
+        gate.box(-0.45F, 2.45F, 0.02F, 0.45F, 2.95F, 0.22F, 0x6A3E9A, 0);
+        gate.box(-0.08F, 2.52F, 0.0F, 0.08F, 2.88F, 0.03F, 0xFFF4B0, 0);
+        gate.box(-0.2F, 2.78F, 0.0F, 0.2F, 2.86F, 0.03F, 0xFFF4B0, 0);
+        gate.box(-0.68F, 0.02F, 0.05F, 0.68F, 2.18F, 0.2F, 0x8A5CE0, 0);
+        gate.finish();
+        sock = new MMesh();
+        sock.box(-0.12F, -0.2F, -0.08F, 0.12F, 0.2F, 0.08F, 0xF08AB4, 0);
+        sock.box(-0.12F, -0.2F, 0.08F, 0.12F, -0.04F, 0.3F, 0xF08AB4, 0);
+        sock.box(-0.13F, 0.12F, -0.09F, 0.13F, 0.2F, 0.09F, 0xFFFFFF, 0);
+        sock.finish();
+        skate = new MMesh();
+        skate.box(-0.24F, 0.08F, -0.48F, 0.24F, 0.13F, 0.48F, 0x3CB4A0, 0);
+        skate.box(-0.2F, 0.13F, -0.4F, 0.2F, 0.14F, 0.4F, 0x2A2440, 0);
+        for (int sz = -1; sz <= 1; sz += 2) {
+            skate.box(-0.22F, 0.0F, sz * 0.3F - 0.05F, -0.14F, 0.08F, sz * 0.3F + 0.05F, 0xFFF4B0, 0);
+            skate.box(0.14F, 0.0F, sz * 0.3F - 0.05F, 0.22F, 0.08F, sz * 0.3F + 0.05F, 0xFFF4B0, 0);
+        }
+        skate.finish();
+        goldFish = new MMesh();
+        goldFish.box(-0.2F, -0.12F, -0.06F, 0.12F, 0.12F, 0.06F, 0xFFD23F, 0);
+        goldFish.tri(0.1F, 0, -0.01F, 0.3F, 0.17F, -0.01F, 0.3F, -0.17F, -0.01F, 0xFFF4B0, 0);
+        goldFish.tri(0.1F, 0, 0.01F, 0.3F, -0.17F, 0.01F, 0.3F, 0.17F, 0.01F, 0xFFF4B0, 0);
+        goldFish.box(-0.14F, 0.01F, -0.075F, -0.08F, 0.07F, 0.075F, 0x3A3034, 0);
+        goldFish.finish();
+        chest = new MMesh();
+        chest.box(-0.32F, -0.22F, -0.22F, 0.32F, 0.1F, 0.22F, 0xA8693A, 0);
+        chest.box(-0.34F, 0.1F, -0.24F, 0.34F, 0.26F, 0.24F, 0x7A4A2A, 0);
+        chest.box(-0.35F, 0.04F, -0.25F, 0.35F, 0.12F, 0.25F, 0xF2C94C, 0);
+        chest.box(-0.07F, -0.06F, -0.26F, 0.07F, 0.12F, -0.23F, 0xFFF4B0, 0);
+        chest.finish();
         buildVacuum();
     }
 
@@ -377,6 +458,16 @@ final class RunView {
         r.fogC = p[2];
         r.fogStart = 28;
         r.fogEnd = 66;
+        if (g.inSecret(g.z + 6)) {
+            // в секретном проходе — фиолетово-золотое небо и туман ближе
+            r.skyTop = 0x1E1040;
+            r.skyMid = 0x6A3E9A;
+            r.fogC = 0x4A2C78;
+            r.fogStart = 18;
+            r.fogEnd = 52;
+        } else if (g.bossT > 0) {
+            r.skyMid = MArt.mixc(p[1], 0xFF4040, 0.25F + 0.1F * (float) Math.sin(t * 4));
+        }
         r.far = 70;
         float fov = (h > w * 0.75F ? 80 : 66) + (g.turboT > 0 || g.rocket > 0 ? 9 : 0);
         float yaw = menu ? -0.12F : -camX * 0.03F;
@@ -418,8 +509,77 @@ final class RunView {
                     MRig.dot(r, x - 0.46F, 0.49F, s - 0.1F, 0.14F, 0xFFFFFF, 1, 0);
                     MRig.dot(r, x + 0.46F, 0.49F, s - 0.1F, 0.14F, 0xFFFFFF, 1, 0);
                 }
+            } else if (o.kind == RunTrack.PILE) {
+                drawAt(pile, x, 0, s);
+            } else if (o.kind == RunTrack.ROLLER) {
+                MMesh.rotYXZ(R, 0, -t * 9, 0);
+                roller.draw(r, R, x, 0.0F, s + 0.3F, 1, 1, 1, 1.0F, MRaster.CULL);
+            } else if (o.kind == RunTrack.DUSTWALL) {
+                MMesh.rotYXZ(R, (float) Math.sin(t * 3 + s) * 0.05F, 0, 0);
+                dust.draw(r, R, x, 0, s, 1.0F + 0.04F * (float) Math.sin(t * 7 + s), 1, 1, 1.0F, MRaster.CULL);
+                if (rnd.nextFloat() < dt * 12) {
+                    burst(x + (rnd.nextFloat() - 0.5F) * 1.2F, 1.0F + rnd.nextFloat(), s, 1, 0xC8BED6);
+                }
+            } else if (o.kind == RunTrack.GATE) {
+                drawAt(gate, x, 0, s);
+                for (int q = 0; q < 8; q++) {
+                    float a = t * 2 + q * 0.785F;
+                    MRig.dot(r, x + (float) Math.cos(a) * 0.6F, 1.1F + (float) Math.sin(a) * 0.9F, s + 0.15F, 0.05F, 0xFFF4B0, 1, 0);
+                }
             } else {
                 drawAt(props[o.kind], x, 0, s);
+            }
+        }
+        // снаряды босса: носок летит дугой от пылесоса, на земле мигает метка
+        for (RunGame.Shot bs : g.shots) {
+            float fk = 1.0F - bs.t / bs.total;
+            for (int ln = 0; ln < 2; ln++) {
+                int l = ln == 0 ? bs.lane : bs.lane2;
+                if (l < 0) {
+                    continue;
+                }
+                float tx = RunTrack.laneX(l);
+                boolean on = ((int) (t * 10) & 1) == 0;
+                float rr = 0.35F + 0.35F * fk;
+                for (int q = 0; q < 14; q++) {
+                    float a = q * 0.449F + t * 2;
+                    MRig.dot(r, tx + (float) Math.cos(a) * rr, 0.05F, bs.z + 0.3F + (float) Math.sin(a) * rr, 0.1F, on ? 0xFF3030 : 0xFFE060, 1, 0);
+                }
+                // красный луч над местом падения
+                for (int q = 0; q < 9; q++) {
+                    MRig.dot(r, tx, 0.3F + q * 0.45F, bs.z + 0.3F, 0.07F + 0.05F * fk, on ? 0xFF4040 : 0xFF9090, 1, 0);
+                }
+                if (bs.kind != RunTrack.DUSTWALL) {
+                    float sx0 = g.x * 0.7F;
+                    float sz0 = g.z - g.vacuumGap;
+                    float px = sx0 + (tx - sx0) * fk;
+                    float pz = sz0 + (bs.z - sz0) * fk;
+                    float py = 1.0F + (float) Math.sin(fk * Math.PI) * 6.0F;
+                    MMesh.rotYXZ(R, t * 6, t * 9, 0);
+                    sock.draw(r, R, px, py, pz, 2.4F, 2.4F, 2.4F, 1.1F, MRaster.CULL);
+                    if (rnd.nextFloat() < dt * 40) {
+                        burst(px, py, pz - 0.4F, 1, 0xFFB0D0);
+                    }
+                } else if (fk > 0.3F) {
+                    // стена пыли поднимается
+                    for (int q = 0; q < 6; q++) {
+                        MRig.dot(r, tx + (q - 2.5F) * 0.25F, fk * 2.0F * ((q * 37 % 10) / 10.0F), bs.z + 0.3F, 0.12F, 0xB8AEC4, 1, 0);
+                    }
+                }
+            }
+        }
+        // секретный проход: тоннель с фонариками
+        if (g.secretFrom >= 0) {
+            float a0 = Math.max(g.secretFrom, camZ - 2);
+            float a1 = Math.min(g.secretTo + 4, camZ + 60);
+            for (float zz = (float) Math.ceil(a0 / 3.0F) * 3.0F; zz < a1; zz += 3.0F) {
+                int arch = ((int) (zz / 3)) % 2 == 0 ? 0x6A3E9A : 0x4A2C78;
+                drawAt(tunnelSeg(arch), 0, 0, zz);
+                boolean lamp = ((int) (zz / 3)) % 2 == 0;
+                if (lamp) {
+                    MRig.dot(r, -2.4F, 3.3F, zz + 0.2F, 0.16F, ((int) (t * 3 + zz) % 4) == 0 ? 0xFFFFFF : 0xFFD86A, 1, 0);
+                    MRig.dot(r, 2.4F, 3.3F, zz + 0.2F, 0.16F, 0xFFD86A, 1, 0);
+                }
             }
         }
         for (RunTrack.Item c : g.track.items) {
@@ -429,6 +589,17 @@ final class RunView {
             float x = RunTrack.laneX(c.lane);
             if (c.kind == RunTrack.COIN) {
                 MRig.item(r, fishMesh, x, c.y + 0.07F * (float) Math.sin(t * 5 + c.z), c.z, t * 3.5F + c.z * 0.4F, 1.0F, 1.25F);
+            } else if (c.kind == RunTrack.GOLD) {
+                MRig.item(r, goldFish, x, c.y + 0.1F * (float) Math.sin(t * 5 + c.z), c.z, t * 4.5F + c.z * 0.4F, 1.35F, 1.4F);
+                if (((int) (t * 8 + c.z) & 3) == 0) {
+                    MRig.dot(r, x + (float) Math.sin(t * 9 + c.z) * 0.3F, c.y + 0.3F, c.z, 0.04F, 0xFFFFFF, 1, 0);
+                }
+            } else if (c.kind == RunTrack.CHEST) {
+                MRig.item(r, chest, x, c.y + 0.1F * (float) Math.sin(t * 3), c.z, (float) Math.sin(t * 2) * 0.4F, 1.4F, 1.3F);
+                for (int q = 0; q < 8; q++) {
+                    float a = t * 2.5F + q * 0.785F;
+                    MRig.dot(r, x + (float) Math.cos(a) * 0.7F, c.y + (float) Math.sin(a) * 0.7F, c.z, 0.05F, 0xFFD23F, 1, 0);
+                }
             } else {
                 float yy = c.y + 0.12F * (float) Math.sin(t * 4);
                 MRig.item(r, bonus[c.kind], x, yy, c.z, (float) Math.sin(t * 2.5F) * 0.5F, 1.1F, 1.2F);
@@ -470,8 +641,24 @@ final class RunView {
                 MRig.item(r, bonus[RunTrack.ROCKET], g.x, g.y + 0.2F, g.z - 0.1F, 0, 1.2F, 1.2F);
                 burst(g.x, g.y, g.z - 0.5F, 1, ((int) (t * 20) & 1) == 0 ? 0xFFB030 : 0xFFF080);
             }
-            runner(cat(slot, fur, hat), g.x, g.y, g.z, g.slide > 0, !g.grounded && g.rocket <= 0,
+            float lift = g.board > 0 && g.slide <= 0 ? 0.14F : 0.0F;
+            if (lift > 0) {
+                MMesh.rotYXZ(R, 0, 0, (RunTrack.laneX(g.lane) - g.x) * -0.2F);
+                skate.draw(r, R, g.x, g.y, g.z, 1, 1, 1, 1.0F, MRaster.CULL);
+            }
+            runner(cat(slot, fur, hat), g.x, g.y + lift, g.z, g.slide > 0, !g.grounded && g.rocket <= 0,
                     g.stumble > 0 ? (float) Math.sin(t * 25) * 0.4F : (RunTrack.laneX(g.lane) - g.x) * -0.12F, 1.08F, g.over && g.success);
+        }
+        // след за котиком
+        if (trail > 0 && trail < TRAIL.length && !g.over && g.countdown <= 0 && rnd.nextFloat() < dt * 40) {
+            int[] tc = TRAIL[trail];
+            burst(g.x + (rnd.nextFloat() - 0.5F) * 0.3F, g.y + 0.25F, g.z - 0.4F, 1, tc[rnd.nextInt(tc.length)]);
+        }
+        if (g.yarnT > 0) {
+            // клубок укатился, пылесос гонится за ним
+            float yz = g.z - 9.0F;
+            MMesh.rotYXZ(R, 0, t * 8, 0);
+            roller.draw(r, R, (float) Math.sin(t * 2) * 2.0F, 0.0F, yz, 0.6F, 0.6F, 0.6F, 1.0F, MRaster.CULL);
         }
         if (g.shield) {
             for (int q = 0; q < 14; q++) {
@@ -490,9 +677,19 @@ final class RunView {
         if (gap < 4.2F) {
             float vz = g.z - gap - 0.25F;
             float vx = g.x * 0.7F + (float) Math.sin(t * 4) * 0.25F + (gap > 1.2F ? 0.95F * (g.x > 0.3F ? -1 : 1) : 0);
-            float s = 0.82F;
+            boolean angry = g.bossT > 0;
+            float s = angry ? 1.05F + 0.04F * (float) Math.sin(t * 14) : 0.82F;
             MMesh.rotYXZ(R, (float) Math.sin(t * 6) * 0.1F, 0, (float) Math.sin(t * 11) * 0.04F);
-            vacuum.draw(r, R, vx, 0.02F, vz, s, s, s, 1.0F, MRaster.CULL);
+            vacuum.draw(r, R, vx, 0.02F, vz, s, s, s, angry ? 1.25F : 1.0F, MRaster.CULL);
+            if (angry) {
+                // красные глаза и пар
+                for (int q = -1; q <= 1; q += 2) {
+                    MRig.dot(r, vx + q * 0.42F, 0.62F * s, vz - 1.0F * s, 0.1F, ((int) (t * 8) & 1) == 0 ? 0xFF2020 : 0xFF8080, 1, 0);
+                }
+                if (rnd.nextFloat() < dt * 30) {
+                    burst(vx + (rnd.nextFloat() - 0.5F), 1.0F, vz, 1, 0xFF6060);
+                }
+            }
             for (int q = -1; q <= 1; q += 2) {
                 MRig.item(r, brush, vx + q * 0.82F, 0.05F, vz + 0.6F, t * 18 * q, 0.8F, 1.0F);
             }
@@ -528,6 +725,36 @@ final class RunView {
                 MRig.dot(r, b.x, b.y, b.z, 0.055F * Math.min(1, b.life * 3), b.col, 1, 0);
             }
         }
+    }
+
+    private final MMesh[] tunnel = new MMesh[2];
+    private final int[] tunnelCol = {-1, -1};
+
+    private MMesh tunnelSeg(int col) {
+        int k = col == 0x6A3E9A ? 0 : 1;
+        if (tunnelCol[k] != col) {
+            tunnelCol[k] = col;
+            MMesh m = new MMesh();
+            int dark = MArt.mixc(col, 0, 0.35F);
+            for (int sd = -1; sd <= 1; sd += 2) {
+                // стена, золотой плинтус и арка-колонна в начале сегмента
+                m.box(sd * 2.9F - 0.2F, -0.1F, 0, sd * 2.9F + 0.2F, 5.4F, 3.02F, dark, 0);
+                m.box(sd * 2.7F - 0.05F, -0.1F, 0, sd * 2.7F + 0.05F, 0.25F, 3.02F, 0xF2C94C, 0);
+                m.box(sd * 2.62F - 0.16F, -0.1F, 0, sd * 2.62F + 0.16F, 5.0F, 0.35F, col, 0);
+                // кристаллы на стене
+                for (int q = 0; q < 2; q++) {
+                    float cz = 0.9F + q * 1.2F;
+                    float cy = 1.2F + ((k + q) % 2) * 1.4F;
+                    m.box(sd * 2.68F - 0.04F, cy, cz, sd * 2.68F + 0.04F, cy + 0.5F, cz + 0.3F, q == 0 ? 0x7CF0FF : 0xFF7AD8, 0);
+                }
+            }
+            m.box(-2.9F, 5.0F, 0, 2.9F, 5.3F, 0.35F, col, 0);
+            m.box(-1.0F, 4.7F, 0.05F, 1.0F, 5.0F, 0.3F, 0xF2C94C, 0);
+            m.box(-3.1F, 5.4F, 0, 3.1F, 5.6F, 3.02F, MArt.mixc(dark, 0, 0.3F), 0);
+            m.finish();
+            tunnel[k] = m;
+        }
+        return tunnel[k];
     }
 
     private void runner(MMesh[] parts, float x, float y, float z, boolean slide, boolean air, float roll, float scale, boolean cheer) {

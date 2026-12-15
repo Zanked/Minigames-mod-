@@ -37,6 +37,14 @@ public final class PartyClient {
     public String[] names = new String[0];
     /** Причина последнего отказа или закрытия (R_*), -1 — нет. */
     public int notice = -1;
+    /** Строка таблицы рекордов сервера. */
+    public record Rec(String name, int value) {
+    }
+
+    /** Присланные таблицы рекордов: таблица → лучшие (null — ещё не пришла). */
+    public final java.util.Map<Integer, List<Rec>> records = new java.util.HashMap<>();
+    /** Моё место в таблице (0 — нет) и мой лучший результат там. */
+    public final java.util.Map<Integer, int[]> myPlace = new java.util.HashMap<>();
     private final ArrayDeque<Data> inbox = new ArrayDeque<>();
     private float pingT;
     private float silentT;
@@ -123,6 +131,18 @@ public final class PartyClient {
         }
     }
 
+    /** Отправить результат в таблицу рекордов сервера (сервер оставит лучший). */
+    public void submitRecord(int board, int value) {
+        if (value > 0) {
+            send(PartyMsg.C_RECORD, board, new byte[]{(byte) (value >>> 24), (byte) (value >>> 16), (byte) (value >>> 8), (byte) value});
+        }
+    }
+
+    /** Запросить таблицу рекордов. */
+    public void askRecords(int board) {
+        send(PartyMsg.C_RECORDS, board, PartyMsg.EMPTY);
+    }
+
     public Data poll() {
         return inbox.poll();
     }
@@ -193,6 +213,18 @@ public final class PartyClient {
                     }
                 }
                 case PartyMsg.S_DENIED -> notice = m.arg();
+                case PartyMsg.S_RECORDS -> {
+                    DataInputStream in = Wire.read(m.data());
+                    int n = in.readUnsignedByte();
+                    List<Rec> l = new ArrayList<>();
+                    for (int i = 0; i < n; i++) {
+                        l.add(new Rec(in.readUTF(), in.readInt()));
+                    }
+                    int place = in.readUnsignedShort();
+                    int value = in.readInt();
+                    records.put(m.arg(), l);
+                    myPlace.put(m.arg(), new int[]{place, value});
+                }
                 case PartyMsg.S_DATA -> {
                     if (inRoom()) {
                         inbox.add(new Data(m.arg(), m.data()));
