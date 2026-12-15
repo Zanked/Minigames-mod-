@@ -308,5 +308,233 @@
         "name": "miniconsole:bunny/phone_pick"
       }
     ]
+  },
+  "runner.click": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/click"
+      }
+    ]
+  },
+  "runner.fanfare": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/fanfare"
+      }
+    ]
+  },
+  "runner.fail": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/fail"
+      }
+    ]
+  },
+  "runner.fall": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/fall"
+      }
+    ]
+  },
+  "runner.coin": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/coin"
+      }
+    ]
+  },
+  "runner.item": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/item"
+      }
+    ]
+  },
+  "runner.boom": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/boom"
+      }
+    ]
+  },
+  "runner.out": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/out"
+      }
+    ]
+  },
+  "runner.kick": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/kick"
+      }
+    ]
+  },
+  "runner.round": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/round"
+      }
+    ]
+  },
+  "runner.music_menu": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/music_menu",
+        "stream": true
+      }
+    ]
+  },
+  "runner.music_play": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/music_play",
+        "stream": true
+      }
+    ]
+  },
+  "runner.jump": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/jump"
+      }
+    ]
+  },
+  "runner.slide": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/slide"
+      }
+    ]
+  },
+  "runner.lane": {
+    "sounds": [
+      {
+        "name": "miniconsole:runner/lane"
+      }
+    ]
+  },
+  "boom.click": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/click"
+      }
+    ]
+  },
+  "boom.fanfare": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/fanfare"
+      }
+    ]
+  },
+  "boom.fail": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/fail"
+      }
+    ]
+  },
+  "boom.fall": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/fall"
+      }
+    ]
+  },
+  "boom.coin": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/coin"
+      }
+    ]
+  },
+  "boom.item": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/item"
+      }
+    ]
+  },
+  "boom.boom": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/boom"
+      }
+    ]
+  },
+  "boom.out": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/out"
+      }
+    ]
+  },
+  "boom.kick": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/kick"
+      }
+    ]
+  },
+  "boom.round": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/round"
+      }
+    ]
+  },
+  "boom.music_menu": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/music_menu",
+        "stream": true
+      }
+    ]
+  },
+  "boom.music_play": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/music_play",
+        "stream": true
+      }
+    ]
+  },
+  "boom.place": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/place"
+      }
+    ]
+  },
+  "boom.shield": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/shield"
+      }
+    ]
+  },
+  "boom.star": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/star"
+      }
+    ]
+  },
+  "boom.portal": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/portal"
+      }
+    ]
+  },
+  "boom.hurry": {
+    "sounds": [
+      {
+        "name": "miniconsole:boom/hurry"
+      }
+    ]
   }
 }

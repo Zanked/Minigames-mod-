@@ -71,7 +71,7 @@ public class TvBlock extends HorizontalDirectionalBlock {
     /** Отдельный класс: на сервере клиентские классы не загружаются. */
     private static final class ClientOpen {
         static void open() {
-            net.minecraft.client.Minecraft.getInstance().setScreen(new com.example.miniconsole.diner.DinerScreen());
+            net.minecraft.client.Minecraft.getInstance().setScreen(new com.example.miniconsole.movers.client.GameMenuScreen());
         }
     }
 }
