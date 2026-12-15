@@ -181,6 +181,12 @@ public abstract class SoftGame {
         }
     }
 
+    void typed(char ch) {
+        if (ui != null) {
+            ui.typed(ch);
+        }
+    }
+
     void key(int keyCode) {
         if (ui != null) {
             ui.key(keyCode);

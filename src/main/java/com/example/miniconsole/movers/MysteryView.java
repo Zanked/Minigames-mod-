@@ -39,6 +39,9 @@ final class MysteryView {
         float dist;
         int who;
         String bubble;
+        /** Переодетый злодей: чьё имя показывать (-1 — своё). */
+        int shownAs = -1;
+        boolean chat;
     }
 
     final MRaster r = new MRaster();
@@ -50,6 +53,12 @@ final class MysteryView {
     private final MMesh smallGun = new MMesh();
     private final MMesh coin = new MMesh();
     private final MMesh paw = new MMesh();
+    private final MMesh banana = new MMesh();
+    private final MMesh peel = new MMesh();
+    private final MMesh duck = new MMesh();
+    private final MMesh box = new MMesh();
+    private final MMesh cloud = new MMesh();
+    private final String[] lastChat = new String[MysteryGame.MAX];
     private final float[] m = new float[9];
     private final float[] o = new float[3];
     float t;
@@ -102,7 +111,68 @@ final class MysteryView {
         coin.box(-0.06F, -0.06F, -0.032F, 0.06F, 0.06F, 0.032F, 0xFFF0A0, 0);
         coin.finish();
         coin.bake();
+        // банан: изогнутый из трёх долек, с коричневыми кончиками
+        banana.box(-0.17F, 0.05F, -0.035F, -0.08F, 0.12F, 0.035F, 0xF2D24A, 0);
+        banana.box(-0.09F, 0.0F, -0.04F, 0.09F, 0.075F, 0.04F, 0xFFE066, 0);
+        banana.box(0.08F, 0.05F, -0.035F, 0.17F, 0.12F, 0.035F, 0xF2D24A, 0);
+        banana.box(-0.2F, 0.1F, -0.015F, -0.165F, 0.14F, 0.015F, 0x6A4A2A, 0);
+        banana.box(0.165F, 0.1F, -0.015F, 0.2F, 0.14F, 0.015F, 0x7A5A2A, 0);
+        banana.finish();
+        banana.bake();
+        // шкурка: звёздочка из четырёх лепестков
+        peel.box(-0.07F, 0.0F, -0.07F, 0.07F, 0.05F, 0.07F, 0xF2D24A, 0);
+        peel.box(-0.24F, 0.0F, -0.04F, -0.07F, 0.02F, 0.04F, 0xFFE066, 0);
+        peel.box(0.07F, 0.0F, -0.04F, 0.24F, 0.02F, 0.04F, 0xFFE066, 0);
+        peel.box(-0.04F, 0.0F, -0.24F, 0.04F, 0.02F, -0.07F, 0xF5DA55, 0);
+        peel.box(-0.04F, 0.0F, 0.07F, 0.04F, 0.02F, 0.24F, 0xF5DA55, 0);
+        peel.box(-0.2F, 0.021F, -0.02F, -0.17F, 0.024F, 0.01F, 0x7A5A2A, 0);
+        peel.box(0.12F, 0.021F, -0.01F, 0.15F, 0.024F, 0.02F, 0x7A5A2A, 0);
+        peel.box(-0.025F, 0.05F, -0.025F, 0.025F, 0.08F, 0.025F, 0x6A4A2A, 0);
+        peel.finish();
+        peel.bake();
+        // резиновая уточка
+        duck.box(-0.1F, 0.0F, -0.13F, 0.1F, 0.12F, 0.12F, 0xFFD43B, 0);
+        duck.box(-0.08F, 0.1F, -0.15F, 0.08F, 0.15F, -0.08F, 0xFFC820, 0);
+        duck.box(-0.065F, 0.12F, 0.0F, 0.065F, 0.25F, 0.12F, 0xFFDC50, 0);
+        duck.box(-0.04F, 0.16F, 0.12F, 0.04F, 0.2F, 0.19F, 0xF28A2A, 0);
+        duck.box(-0.05F, 0.2F, 0.115F, -0.025F, 0.225F, 0.125F, 0x202020, 0);
+        duck.box(0.025F, 0.2F, 0.115F, 0.05F, 0.225F, 0.125F, 0x202020, 0);
+        duck.box(-0.105F, 0.05F, -0.05F, -0.095F, 0.1F, 0.06F, 0xF5C21E, 0);
+        duck.box(0.095F, 0.05F, -0.05F, 0.105F, 0.1F, 0.06F, 0xF5C21E, 0);
+        duck.finish();
+        duck.bake();
+        // картонная коробка с открытыми клапанами и скотчем
+        box.box(-0.36F, 0.0F, -0.36F, 0.36F, 0.62F, 0.36F, 0xC89A5E, 0);
+        box.box(-0.37F, 0.56F, -0.04F, 0.37F, 0.6F, 0.04F, 0xE0C890, 0);
+        box.box(-0.36F, 0.6F, -0.36F, 0.36F, 0.63F, -0.33F, 0xB8884E, 0);
+        box.box(-0.36F, 0.6F, 0.33F, 0.36F, 0.63F, 0.36F, 0xB8884E, 0);
+        box.box(-0.56F, 0.6F, -0.34F, -0.36F, 0.62F, 0.34F, 0xD2A468, 0);
+        box.box(0.36F, 0.6F, -0.34F, 0.56F, 0.62F, 0.34F, 0xD2A468, 0);
+        box.box(-0.1F, 0.25F, 0.36F, 0.1F, 0.4F, 0.365F, 0x8A6A3A, 0);
+        box.box(-0.07F, 0.29F, 0.365F, 0.07F, 0.36F, 0.37F, 0xE8D8B0, 0);
+        box.finish();
+        box.bake();
+        // тучка над промокшим (дуется)
+        cloud.box(-0.16F, -0.05F, -0.08F, 0.16F, 0.06F, 0.08F, 0x8A8EA8, 0);
+        cloud.box(-0.08F, 0.02F, -0.07F, 0.1F, 0.12F, 0.07F, 0x9A9EB8, 0);
+        cloud.box(-0.2F, -0.03F, -0.05F, -0.1F, 0.04F, 0.05F, 0x7A7E98, 0);
+        cloud.finish();
+        cloud.bake();
     }
+
+    /** Где сейчас выбитый котик: кувырком летит от удара (0.55 с), подпрыгивает, лежит. */
+    static float[] flight(MysteryGame.Player p, float[] out) {
+        float k = Math.min(1, p.knockT / 0.55F);
+        float ease = 1 - (1 - k) * (1 - k);
+        out[0] = p.sx + (p.dx - p.sx) * ease;
+        out[2] = p.sz + (p.dz - p.sz) * ease;
+        float arc = (float) Math.sin(Math.PI * k) * 0.75F;
+        float bounce = p.knockT > 0.55F && p.knockT < 1.0F ? (float) Math.abs(Math.sin((p.knockT - 0.55F) * 14)) * 0.18F * (1.0F - (p.knockT - 0.55F) / 0.45F) : 0;
+        out[1] = p.dy + (p.cause == MysteryGame.C_PILLOW ? arc + bounce : 0);
+        return out;
+    }
+
+    private final float[] fl = new float[3];
 
     private static void toyGun(MMesh g, int body, int tank, float k) {
         g.box(-0.05F * k, -0.05F * k, -0.08F * k, 0.05F * k, 0.05F * k, 0.24F * k, body, 0);
@@ -114,10 +184,16 @@ final class MysteryView {
         g.bake();
     }
 
-    private MMesh[] cat(MysteryGame.Player p, int i) {
-        int key = p.fur * 64 + p.hat;
+    private MMesh[] cat(MysteryGame g, MysteryGame.Player p, int i) {
+        int fur = p.fur;
+        int hat = p.hat;
+        if (p.disguise >= 0 && p.disguise < MysteryGame.MAX) {
+            fur = g.players[p.disguise].fur;
+            hat = g.players[p.disguise].hat;
+        }
+        int key = fur * 64 + hat;
         if (cats[i] == null || catKey[i] != key) {
-            cats[i] = KArt.animal(KArt.CAT, KArt.furOf(KArt.CAT, p.fur), p.hat, 0, 0);
+            cats[i] = KArt.animal(KArt.CAT, KArt.furOf(KArt.CAT, fur), hat, 0, 0);
             catKey[i] = key;
         }
         return cats[i];
@@ -160,12 +236,13 @@ final class MysteryView {
             pitch = tourPitch;
             lvl = Math.max(0, Math.min(MysteryMap.LV - 1, (int) Math.floor(ey / MysteryMap.H) + 1));
         } else if (!my.alive && !my.spirit) {
-            // падаем от подушки: взгляд кувырком вверх
+            // улетаем кувырком от подушки, потом смотрим в потолок со звёздочками
             float k = Math.min(1, my.knockT / 0.6F);
-            ex = my.dx;
-            ez = my.dz;
-            ey = my.dy + 0.82F - 0.62F * k;
-            pitch = -0.9F * k;
+            flight(my, fl);
+            ex = fl[0];
+            ez = fl[2];
+            ey = fl[1] + 0.82F - 0.62F * k;
+            pitch = my.cause == MysteryGame.C_PILLOW ? -0.9F * k - (my.knockT < 0.55F ? (float) Math.sin(my.knockT * 11) * 0.5F : 0) : -0.15F * k;
             yaw = my.dyaw + k * 0.8F;
             lvl = my.dl;
         } else if (my.spirit) {
@@ -196,11 +273,12 @@ final class MysteryView {
         // ---- небо, туман, вспышка
         boolean flash = g.flashT > 0 && ((int) (g.flashT * 20) & 1) == 0;
         boolean dark = g.blackoutT > 0;
+        boolean night = g.mode == MysteryGame.M_DARK && me >= 0 && g.phase != MysteryGame.END && !my.spirit;
         r.skyTop = flash ? 0x9A9AD8 : 0x0A0A20;
         r.skyMid = flash ? 0xC8C8F0 : 0x1C1A3A;
-        r.fogC = flash ? 0x5A5A80 : dark ? 0x020206 : 0x0C0A18;
-        r.fogStart = dark ? 2 : 14;
-        r.fogEnd = dark ? 7 : 32;
+        r.fogC = flash ? 0x5A5A80 : dark || night ? 0x020206 : 0x0C0A18;
+        r.fogStart = dark ? 2 : night ? 3 : 14;
+        r.fogEnd = dark ? 7 : night ? 13 : 32;
         r.far = 34;
         r.begin(w, h, ex, ey, ez, yaw, pitch, 74);
         // луна: круглый диск в небе
@@ -280,12 +358,53 @@ final class MysteryView {
                 MRig.dot(r, g.gx + (float) Math.cos(a) * 0.4F, gy + 0.1F * (float) Math.sin(a * 2), g.gz + (float) Math.sin(a) * 0.4F, 0.03F, 0x9CE8FF, rx, rz);
             }
         }
-        // ---- подушка (летит или лежит)
-        if (g.pillowState != 0) {
-            float spin = g.pillowState == 1 ? t * 14 : 0.4F;
-            MMesh.rotYXZ(m, spin, g.pillowState == 1 ? t * 9 : 0, 0);
-            pillow.draw(r, m, g.px, g.py + (g.pillowState == 2 ? 0.09F : 0), g.pz, 1.2F, 1.2F, 1.2F,
-                    Math.max(0.5F, art.lightAt(g.pillowLvl, g.px, g.pz) * 1.3F), MRaster.CULL);
+        // ---- подушки злодеев (летят или лежат)
+        for (int i = 0; i < MysteryGame.MAX; i++) {
+            MysteryGame.Player k = g.players[i];
+            if (!k.here || k.pState == 0) {
+                continue;
+            }
+            float spin = k.pState == 1 ? t * 14 : 0.4F + i;
+            MMesh.rotYXZ(m, spin, k.pState == 1 ? t * 9 : 0, 0);
+            pillow.draw(r, m, k.ppx, k.ppy + (k.pState == 2 ? 0.09F : 0), k.ppz, 1.2F, 1.2F, 1.2F,
+                    Math.max(0.5F, art.lightAt(k.pLvl, k.ppx, k.ppz) * 1.3F), MRaster.CULL);
+        }
+        // ---- лужи «тараканьих бегов»
+        for (int c : g.racePuddles) {
+            int cl = MysteryMap.lvlOf(c);
+            float cx = MysteryMap.xOf(c) + 0.5F;
+            float cz = MysteryMap.zOf(c) + 0.5F;
+            if (Math.abs(cx - ex) + Math.abs(cz - ez) > 18 || Math.abs(MysteryMap.base(cl) - ey) > 3 || !r.sphere(cx, MysteryMap.base(cl), cz, 0.6F)) {
+                continue;
+            }
+            MRig.puddle(r, cx, MysteryMap.base(cl), cz, 0.48F, c);
+        }
+        // ---- предметы: бананы, шкурки, уточки, коробки
+        for (MysteryGame.Item it : g.items) {
+            if (it.state == MysteryGame.S_WORN || Math.abs(it.x - ex) + Math.abs(it.z - ez) > 22 || !r.sphere(it.x, it.y + 0.2F, it.z, 0.6F)) {
+                continue;
+            }
+            float li = Math.max(0.55F, art.lightAt(it.lvl, it.x, it.z) * 1.35F);
+            switch (it.type) {
+                case MysteryGame.I_BANANA -> {
+                    if (it.state == MysteryGame.S_FLY) {
+                        MMesh.rotYXZ(m, t * 12, t * 7, 0);
+                        banana.draw(r, m, it.x, it.y, it.z, 1.1F, 1.1F, 1.1F, li, MRaster.CULL);
+                    } else if (it.state == MysteryGame.S_PEEL) {
+                        MRig.item(r, peel, it.x, it.y + 0.005F, it.z, it.id * 0.9F, 1.0F, li);
+                    } else {
+                        MRig.item(r, banana, it.x, it.y + 0.02F + (float) Math.sin(t * 2 + it.id) * 0.02F, it.z, it.vy + t * 0.6F, 1.0F, li * 1.1F);
+                    }
+                }
+                case MysteryGame.I_DUCK -> {
+                    float sq = it.cd > 0.8F ? 1 - (it.cd - 0.8F) * 1.2F : 1;
+                    MMesh.rotYXZ(m, it.vy, 0, 0);
+                    duck.draw(r, m, it.x, it.y, it.z, 1.0F / Math.max(0.6F, sq), sq, 1.0F / Math.max(0.6F, sq), li, MRaster.CULL);
+                }
+                case MysteryGame.I_BOX -> MRig.item(r, box, it.x, it.y, it.z, it.vy, 1.0F, li);
+                default -> {
+                }
+            }
         }
         // ---- капли воды
         for (MysteryGame.Shot sh : g.shots) {
@@ -294,6 +413,13 @@ final class MysteryView {
             for (int k = 1; k < 5; k++) {
                 float back = k * 0.12F / Math.max(1, l) * 24;
                 MRig.dot(r, sh.x - sh.vx / l * back, sh.y - sh.vy / l * back, sh.z - sh.vz / l * back, 0.05F - k * 0.008F, 0xBFEFFF, rx, rz);
+            }
+        }
+        // ---- реплики чата над головой (свежие, читаемые этим зрителем)
+        java.util.Arrays.fill(lastChat, null);
+        for (MysteryGame.Chat c : g.chat) {
+            if (c.t < 4.5F && c.from >= 0 && c.from < MysteryGame.MAX && !c.ghost && g.canRead(me, c)) {
+                lastChat[c.from] = c.text;
             }
         }
         // ---- котики
@@ -311,6 +437,10 @@ final class MysteryView {
         if (my.alive && me >= 0) {
             viewModel(g, art, my, ex, ey, ez, yaw, pitch);
         }
+        if (night && my.alive) {
+            r.px();
+            flashlight(r.px(), r.w, r.h);
+        }
         if (!my.alive && !my.spirit) {
             // звёздочки перед глазами
             for (int k = 0; k < 5; k++) {
@@ -322,6 +452,46 @@ final class MysteryView {
             }
         }
         aimed = me >= 0 && my.alive ? g.lookTarget(me, 25) : -1;
+    }
+
+    private float[] vigRow = new float[0];
+    private float[] vigCol = new float[0];
+
+    /** «Ночь без света»: всё темно, кроме круга фонарика перед носом. */
+    private void flashlight(int[] px, int w, int h) {
+        if (vigCol.length != w) {
+            vigCol = new float[w];
+        }
+        if (vigRow.length != h) {
+            vigRow = new float[h];
+        }
+        float cx = w * 0.5F;
+        float cy = h * 0.55F;
+        float rad = Math.min(w, h) * 0.42F;
+        for (int x = 0; x < w; x++) {
+            float d = (x - cx) / rad;
+            vigCol[x] = d * d;
+        }
+        for (int y = 0; y < h; y++) {
+            float d = (y - cy) / rad;
+            vigRow[y] = d * d;
+        }
+        for (int y = 0; y < h; y++) {
+            int o = y * w;
+            float ry = vigRow[y];
+            for (int x = 0; x < w; x++) {
+                float d2 = ry + vigCol[x];
+                if (d2 < 0.55F) {
+                    continue;
+                }
+                float k = d2 > 1.25F ? 0.12F : 1.0F - (d2 - 0.55F) / 0.7F * 0.88F;
+                int c = px[o + x];
+                int rr = (int) (((c >> 16) & 255) * k);
+                int gg = (int) (((c >> 8) & 255) * k);
+                int bb = (int) ((c & 255) * k);
+                px[o + x] = (c & 0xFF000000) | (rr << 16) | (gg << 8) | bb;
+            }
+        }
     }
 
     private static float rx0(float yaw) {
@@ -405,10 +575,13 @@ final class MysteryView {
     private void drawCat(MysteryGame g, MysteryArt art, MysteryGame.Player p, int i, int me, MysteryGame.Player my, float ex, float ey, float ez,
                          float rx, float rz) {
         boolean viewerSpirit = my.spirit || !my.alive;
-        MMesh[] parts = cat(p, i);
+        MMesh[] parts = cat(g, p, i);
         float light = Math.max(0.42F, Math.min(1.3F, art.lightAt(p.b.lvl, p.b.x, p.b.z) * 1.35F));
         if (g.blackoutT > 0) {
             light = 0.3F;
+        }
+        if (g.mode == MysteryGame.M_DARK && g.phase != MysteryGame.END && !viewerSpirit) {
+            light *= 0.55F;
         }
         if (g.flashT > 0) {
             light = Math.max(light, 1.1F);
@@ -426,27 +599,45 @@ final class MysteryView {
                 float a = t * 1.5F + k * 2.1F + i;
                 MRig.dot(r, p.b.x + (float) Math.cos(a) * 0.35F, fy + 0.2F + k * 0.2F, p.b.z + (float) Math.sin(a) * 0.35F, 0.03F, 0xCFE8FF, rx, rz);
             }
-            tag(p, i, p.b.x, fy + 0.95F, p.b.z, ex, ey, ez);
+            tag(g, p, i, p.b.x, fy + 0.95F, p.b.z, ex, ey, ez);
             return;
         }
         if (!p.alive) {
-            // выбитый котик: лежит на боку, вокруг кружатся звёздочки (водой — сидит мокрый)
+            // выбитый котик: мультяшно улетает кувырком, подпрыгивает и лежит со звёздочками;
+            // облитый водой — сидит мокрой тряпочкой и дуется под своей тучкой
             float k = Math.min(1, p.knockT / 0.5F);
             MRig.tint = light;
+            flight(p, fl);
+            float bx = fl[0];
+            float by = fl[1];
+            float bz = fl[2];
             if (p.cause == MysteryGame.C_PILLOW) {
-                MRig.draw(r, parts, p.dx, p.dy + 0.12F * k, p.dz, p.dyaw + k * 2.2F, 0, 0, MRig.STAND, t, k * 1.5F, 1.0F);
+                float spin = p.knockT < 0.55F ? p.knockT * 16 : 1.5F;
+                MRig.draw(r, parts, bx, by + 0.12F * k, bz, p.dyaw + Math.min(1, p.knockT / 0.55F) * 4.4F, 0, 0, MRig.STAND, t, spin, 1.0F);
+                if (p.knockT < 0.55F) {
+                    // хвост из перышек и «вжух»-полоски
+                    for (int s = 0; s < 4; s++) {
+                        float back = (s + 1) * 0.12F;
+                        dot(bx - (p.dx - p.sx) * back * 0.4F, by + 0.4F + s * 0.03F, bz - (p.dz - p.sz) * back * 0.4F, 0.04F - s * 0.006F, 0xFFFFFF, rx, rz);
+                    }
+                }
             } else {
-                MRig.draw(r, parts, p.dx, p.dy, p.dz, p.dyaw, 0, 0, MRig.SIT, t, 0.0F, 1.0F);
-                if (((int) (t * 6 + i) & 3) == 0) {
-                    MRig.dot(r, p.dx + 0.1F, p.dy + 0.7F - (t * 2 % 0.6F), p.dz, 0.03F, 0x8CD8FF, rx, rz);
+                float shiver = p.knockT < 4 ? (float) Math.sin(t * 40) * 0.015F : 0;
+                MRig.draw(r, parts, bx + shiver, by, bz, p.dyaw, 0, 0, MRig.SIT, t, 0.0F, 0.94F);
+                float cy = by + 1.35F + (float) Math.sin(t * 1.5F + i) * 0.04F;
+                MRig.item(r, cloud, bx, cy, bz, t * 0.3F, 1.35F, 0.95F);
+                for (int s = 0; s < 4; s++) {
+                    float fall = (t * 1.6F + s * 0.27F) % 1.0F;
+                    dot(bx - 0.15F + s * 0.1F, cy - 0.08F - fall * 0.55F, bz + (s - 1.5F) * 0.05F, 0.03F, 0x8CD8FF, rx, rz);
                 }
             }
             MRig.tint = 1.0F;
-            MRig.shadow(r, p.dx, p.dy, p.dz, 0.38F, 0.38F, 0, 0.8F);
-            if (p.knockT < 6) {
-                for (int s = 0; s < 3; s++) {
-                    float a = t * 4 + s * 2.1F;
-                    MRig.dot(r, p.dx + (float) Math.cos(a) * 0.3F, p.dy + 0.55F, p.dz + (float) Math.sin(a) * 0.3F, 0.035F, 0xFFE27A, rx, rz);
+            MRig.shadow(r, bx, p.dy, bz, 0.38F, 0.38F, 0, 0.8F);
+            if (p.knockT < 6 && p.cause == MysteryGame.C_PILLOW) {
+                for (int s = 0; s < 4; s++) {
+                    float a = t * 4 + s * 1.57F;
+                    MRig.dot(r, bx + (float) Math.cos(a) * 0.3F, by + 0.55F + (float) Math.sin(a * 2) * 0.04F, bz + (float) Math.sin(a) * 0.3F, 0.04F,
+                            (s & 1) == 0 ? 0xFFE27A : 0xFFFFFF, rx, rz);
                 }
             }
             return;
@@ -455,10 +646,28 @@ final class MysteryView {
         float dz = p.b.z - ez;
         float d = (float) Math.sqrt(dx * dx + dz * dz);
         boolean seeHidden = viewerSpirit || d < 1.3F;
-        if (p.hidden && !seeHidden) {
+        if (p.hidden && !seeHidden && !p.inBox) {
             return;
         }
         float y = p.b.y + p.jy;
+        if (p.inBox) {
+            // котик в коробке: ползёт, коробка покачивается; стоит — из щели светятся глазки
+            float wob = p.moving ? (float) Math.sin(p.walk * 2) * 0.06F : 0;
+            MMesh.rotYXZ(m, p.yaw, 0, wob);
+            box.draw(r, m, p.b.x, p.b.y + Math.abs(wob) * 0.3F, p.b.z, 1.0F, 1.0F, 1.0F, light, MRaster.CULL);
+            if (!p.moving && d < 6 && ((int) (t * 0.7F + i) % 4) != 0) {
+                float fx = (float) Math.sin(p.yaw);
+                float fz = (float) Math.cos(p.yaw);
+                float sx2 = fz * 0.07F;
+                float sz2 = -fx * 0.07F;
+                dot(p.b.x + fx * 0.375F + sx2, p.b.y + 0.33F, p.b.z + fz * 0.375F + sz2, 0.022F, 0xFFF07A, rx, rz);
+                dot(p.b.x + fx * 0.375F - sx2, p.b.y + 0.33F, p.b.z + fz * 0.375F - sz2, 0.022F, 0xFFF07A, rx, rz);
+            }
+            if (viewerSpirit && d < 14) {
+                tag(g, p, i, p.b.x, p.b.y + 1.0F, p.b.z, ex, ey, ez);
+            }
+            return;
+        }
         int pose = p.emote == 0 ? MRig.WAVE : p.emote == 1 ? MRig.CHEER : p.emote == 2 ? MRig.SIT : p.emote == 3 ? MRig.WAVE
                 : p.sneak ? MRig.SNEAK : p.gun || p.oneShot || p.swingT > 0 ? MRig.CARRY : MRig.STAND;
         float roll = p.slipT > 0 ? (float) Math.sin(t * 20) * 0.6F : 0;
@@ -475,18 +684,27 @@ final class MysteryView {
             MMesh.rotYXZ(m, p.yaw, p.pitch * 0.5F, 0);
             (p.gun ? gun : smallGun).draw(r, m, hx, y + 0.5F, hz, 1.1F, 1.1F, 1.1F, light, MRaster.CULL);
         }
-        if (p.swingT > 0 && p.pillow || p.swingT > 0 && g.pillowState == 1 && i == g.killer) {
+        if (p.held == MysteryGame.I_BANANA && p.swingT <= 0) {
+            MMesh.rotYXZ(m, p.yaw + 1.2F, 0.3F, 0);
+            banana.draw(r, m, hx, y + 0.45F, hz, 0.9F, 0.9F, 0.9F, light, MRaster.CULL);
+        }
+        if (g.mode == MysteryGame.M_DARK && g.phase != MysteryGame.END && !viewerSpirit) {
+            // фонарик в лапе: яркая точка и световое пятнышко впереди
+            dot(hx, y + 0.55F, hz, 0.05F, 0xFFF4C0, rx, rz);
+            dot(p.b.x + fx * 1.4F, p.b.y + 0.05F, p.b.z + fz * 1.4F, 0.18F, 0x8A8060, rx, rz);
+        }
+        if (p.swingT > 0 && p.pillow || p.swingT > 0 && p.pState == 1) {
             float sw = 1 - p.swingT / 0.4F;
             MMesh.rotYXZ(m, p.yaw + 0.4F - sw * 1.6F, -0.6F + sw * 1.2F, 0.3F);
             pillow.draw(r, m, p.b.x + fx * 0.45F, y + 0.75F - sw * 0.2F, p.b.z + fz * 0.45F, 1.15F, 1.15F, 1.15F, light, MRaster.CULL);
         }
         // имя и реплика
         if (d < 14 && (g.blackoutT <= 0 || d < 3) && g.clear(ex, ey, ez, p.b.x, y + 0.9F, p.b.z)) {
-            tag(p, i, p.b.x, y + 1.2F, p.b.z, ex, ey, ez);
+            tag(g, p, i, p.b.x, y + 1.2F, p.b.z, ex, ey, ez);
         }
     }
 
-    private void tag(MysteryGame.Player p, int i, float x, float y, float z, float ex, float ey, float ez) {
+    private void tag(MysteryGame g, MysteryGame.Player p, int i, float x, float y, float z, float ex, float ey, float ez) {
         if (r.project(x, y, z, o) && o[0] > 0 && o[0] < r.w && o[1] > 0 && o[1] < r.h) {
             Tag tg = new Tag();
             tg.x = o[0] / r.w;
@@ -494,6 +712,13 @@ final class MysteryView {
             tg.dist = (float) Math.sqrt((x - ex) * (x - ex) + (y - ey) * (y - ey) + (z - ez) * (z - ez));
             tg.who = i;
             tg.bubble = p.emote >= 0 ? Tr.t(MysteryGame.EMOTES[Math.min(3, p.emote)]) : null;
+            if (lastChat[i] != null) {
+                tg.bubble = lastChat[i];
+                tg.chat = true;
+            } else if (tg.bubble == null && p.chatT > 0 && p.alive) {
+                tg.bubble = ((int) (t * 3) % 3 == 0 ? "." : (int) (t * 3) % 3 == 1 ? ".." : "...");
+            }
+            tg.shownAs = p.disguise;
             tags.add(tg);
         }
     }
@@ -558,6 +783,37 @@ final class MysteryView {
                         float a = t * 5 + k * 0.8F;
                         dot(f.x + (float) Math.cos(a) * 0.4F, f.y + 0.9F, f.z + (float) Math.sin(a) * 0.4F, 0.035F,
                                 (k & 1) == 0 ? 0xFFE27A : 0x8CD8FF, rx, rz);
+                    }
+                }
+                case MysteryGame.X_PEEL -> {
+                    if (f.t > 1.0F) {
+                        break;
+                    }
+                    // летящие ноты «ой!» — жёлтые искры кругом
+                    for (int k = 0; k < 10; k++) {
+                        float a = k * 0.628F + f.t * 3;
+                        dot(f.x + (float) Math.cos(a) * (0.3F + f.t * 0.6F), f.y + 0.6F + f.t * 0.5F, f.z + (float) Math.sin(a) * (0.3F + f.t * 0.6F),
+                                0.035F * (1 - f.t), (k & 1) == 0 ? 0xFFE066 : 0xFFFFFF, rx, rz);
+                    }
+                }
+                case MysteryGame.X_SQUEAK -> {
+                    if (f.t > 0.6F) {
+                        break;
+                    }
+                    for (int k = 0; k < 6; k++) {
+                        float a = k * 1.047F;
+                        float rad = 0.15F + f.t * 0.8F;
+                        dot(f.x + (float) Math.cos(a) * rad, f.y + 0.2F + f.t * 0.3F, f.z + (float) Math.sin(a) * rad, 0.025F, 0xFFF4A0, rx, rz);
+                    }
+                }
+                case MysteryGame.X_DISGUISE -> {
+                    if (f.t > 1.2F) {
+                        break;
+                    }
+                    for (int k = 0; k < 12; k++) {
+                        float a = k * 0.52F + f.t * 6;
+                        dot(f.x + (float) Math.cos(a) * 0.35F, f.y - 0.4F + f.t * 1.0F + (k % 3) * 0.1F, f.z + (float) Math.sin(a) * 0.35F, 0.035F,
+                                (k & 1) == 0 ? 0xC8A0FF : 0x6A5A8A, rx, rz);
                     }
                 }
                 default -> {
@@ -626,6 +882,15 @@ final class MysteryView {
         float hy = ey + o[1];
         float hz = ez + o[2];
         MRig.tint = 1.0F;
+        if (my.inBox) {
+            return;
+        }
+        if (my.held == MysteryGame.I_BANANA && !(my.role == MysteryGame.KILLER && my.pillow) && !my.gun && !my.oneShot) {
+            paw.draw(r, m, hx, hy - 0.02F, hz, 0.28F, 0.28F, 0.28F, light, MRaster.CULL);
+            MMesh.rotYXZ(m, yaw + 1.3F, pitch + 0.3F - swing, 0.4F);
+            banana.draw(r, m, hx, hy + 0.02F, hz, 0.22F, 0.22F, 0.22F, light * 1.05F, MRaster.CULL);
+            return;
+        }
         if (my.gun || my.oneShot) {
             paw.draw(r, m, hx, hy - 0.018F, hz - 0.0F, 0.28F, 0.28F, 0.28F, light, MRaster.CULL);
             (my.gun ? gun : smallGun).draw(r, m, hx, hy + 0.006F, hz, 0.26F, 0.26F, 0.26F, light * 1.05F, MRaster.CULL);

@@ -37,6 +37,10 @@ public interface MSoft {
 
     void mouseGrab();
 
+    /** Напечатан символ (поле ввода чата). */
+    default void typed(char ch) {
+    }
+
     void scrolled(double dy);
 
     void key(int code);

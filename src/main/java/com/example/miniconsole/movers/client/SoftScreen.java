@@ -67,6 +67,12 @@ public class SoftScreen extends Screen {
     }
 
     @Override
+    public boolean charTyped(char ch, int mods) {
+        game.typed(ch);
+        return true;
+    }
+
+    @Override
     public boolean mouseScrolled(double x, double y, double sx, double sy) {
         game.scrolled(sy);
         return true;

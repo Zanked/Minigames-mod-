@@ -100,15 +100,18 @@ final class PartyLobby {
             w.centered(host ? Tr.t("Твоя комната") : Tr.t("Комната игрока ") + net.name(0), W / 2, y, pw - 12, KWid.INK);
             y += 13;
             int colW = (pw - 18) / 2;
+            int rows = (max + 1) / 2;
+            // на маленьком экране строки игроков пониже, чтобы настройки не наезжали на кнопку
+            int slotH = Math.max(12, Math.min(15, (ph - 24 - 20 - 4 - options.length * 16) / Math.max(1, rows)));
             for (int i = 0; i < max; i++) {
                 int x = px + 7 + (i % 2) * (colW + 4);
-                int yy = y + (i / 2) * 15;
+                int yy = y + (i / 2) * slotH;
                 boolean in = net.present(i);
-                c.fill(x, yy, colW, 13, in ? (i == net.slot ? 0xFFBDEBCD : 0xFFEDE0D2) : 0xFFF8EFE4);
-                c.fill(x + 3, yy + 3, 7, 7, in ? MysteryUi.COLORS[i % MysteryUi.COLORS.length] : 0xFFD6C8C8);
-                c.text(c.ell(in ? net.name(i) : Tr.t("свободно"), colW - 18), x + 14, yy + 3, in ? KWid.INK : KWid.MUTED);
+                c.fill(x, yy, colW, slotH - 2, in ? (i == net.slot ? 0xFFBDEBCD : 0xFFEDE0D2) : 0xFFF8EFE4);
+                c.fill(x + 3, yy + (slotH - 2 - 7) / 2, 7, 7, in ? MysteryUi.COLORS[i % MysteryUi.COLORS.length] : 0xFFD6C8C8);
+                c.text(c.ell(in ? net.name(i) : Tr.t("свободно"), colW - 18), x + 14, yy + (slotH - 2 - 8) / 2, in ? KWid.INK : KWid.MUTED);
             }
-            y += ((max + 1) / 2) * 15 + 4;
+            y += rows * slotH + 4;
             for (int i = 0; i < options.length; i++) {
                 int v = value(host ? pick : net.settings, i, options);
                 c.text(c.ell(options[i].label(), pw / 2 - 14), px + 10, y + 4, KWid.INK);

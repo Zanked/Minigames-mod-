@@ -25,6 +25,8 @@ public final class MysteryProgress {
     /** Чувствительность мыши, 0.3..2.5. */
     public float sens = 1.0F;
     public boolean helpSeen;
+    /** Режим ночи: 0..4 — как в {@link MysteryGame#MODE_NAMES}, 5 — случайный. */
+    public int mode;
 
     // ---- статистика
     public int matches;
@@ -82,6 +84,7 @@ public final class MysteryProgress {
             p.style = 0;
         }
         p.level = Math.max(0, Math.min(3, p.level));
+        p.mode = Math.max(0, Math.min(MysteryGame.MODES, p.mode));
         return p;
     }
 

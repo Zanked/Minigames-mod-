@@ -678,5 +678,82 @@
         "name": "miniconsole:mystery/poof"
       }
     ]
+  },
+  "mystery.meow1": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/meow1"
+      }
+    ]
+  },
+  "mystery.meow2": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/meow2"
+      }
+    ]
+  },
+  "mystery.meow3": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/meow3"
+      }
+    ]
+  },
+  "mystery.meow4": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/meow4"
+      }
+    ]
+  },
+  "mystery.meow_angry": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/meow_angry"
+      }
+    ]
+  },
+  "mystery.hiss": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/hiss"
+      }
+    ]
+  },
+  "mystery.squeak": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/squeak"
+      }
+    ]
+  },
+  "mystery.peel": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/peel"
+      }
+    ]
+  },
+  "mystery.box": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/box"
+      }
+    ]
+  },
+  "mystery.chat": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/chat"
+      }
+    ]
+  },
+  "mystery.disguise": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/disguise"
+      }
+    ]
   }
 }

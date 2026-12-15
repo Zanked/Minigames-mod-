@@ -118,6 +118,39 @@ final class MRig {
         }
     }
 
+    /** Лужа: неровное голубоватое пятно, которое затемняет пол под собой (как мокрое), и блик. */
+    static void puddle(MRaster r, float x, float y, float z, float rad, int seed) {
+        if (!r.sphere(x, y, z, rad + 0.1F)) {
+            return;
+        }
+        int seg = 14;
+        float yy = y + 0.02F;
+        float prev = 0;
+        float first = 0;
+        for (int i = 0; i <= seg; i++) {
+            float a = (float) (i * Math.PI * 2 / seg);
+            float k = i == seg ? first : rad * (0.78F + 0.22F * (float) Math.sin(a * 3 + seed * 1.7F) * (float) Math.cos(a * 2 + seed));
+            if (i == 0) {
+                first = k;
+            }
+            if (i > 0) {
+                float a0 = (float) ((i - 1) * Math.PI * 2 / seg);
+                put(0, x, yy, z, 0.5F, 0.62F, 0.9F);
+                put(8, x + (float) Math.cos(a0) * prev, yy, z + (float) Math.sin(a0) * prev, 0.72F, 0.8F, 0.98F);
+                put(16, x + (float) Math.cos(a) * k, yy, z + (float) Math.sin(a) * k, 0.72F, 0.8F, 0.98F);
+                r.tri(T, 0, 0, MRaster.MUL);
+            }
+            prev = k;
+        }
+        // блик
+        float hx = x - rad * 0.25F;
+        float hz = z - rad * 0.2F;
+        put(0, hx - 0.12F, yy + 0.003F, hz, 200, 225, 255);
+        put(8, hx + 0.12F, yy + 0.003F, hz - 0.03F, 200, 225, 255);
+        put(16, hx + 0.1F, yy + 0.003F, hz + 0.03F, 200, 225, 255);
+        r.tri(T, 0, 0, 0);
+    }
+
     /** Квадратик-частица, повёрнутый к камере (rx, rz — «вправо» камеры). */
     static void dot(MRaster r, float x, float y, float z, float s, int col, float rx, float rz) {
         float cr = (col >> 16) & 255;
