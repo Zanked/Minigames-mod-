@@ -45,6 +45,7 @@ public final class BunnyProgress {
     public int blackoutsFixed;
     public int scares;
     public int bestNightMoney;
+    public int mimicsCaught;
 
     private transient Path file;
 

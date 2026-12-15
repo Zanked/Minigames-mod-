@@ -171,6 +171,12 @@ final class Models {
      */
     static void guest(Mesh m, int kind, int look, float x, float y, float z, float yaw, float phase, float walk, boolean seated,
                       float headYaw, int alpha) {
+        guest(m, kind, look, x, y, z, yaw, phase, walk, seated, headYaw, alpha, 0);
+    }
+
+    /** tell — признак «не того» гостя (Lore.TELL_*): светящиеся глаза, жуткая улыбка, голова назад, третье ухо, длинные руки. */
+    static void guest(Mesh m, int kind, int look, float x, float y, float z, float yaw, float phase, float walk, boolean seated,
+                      float headYaw, int alpha, int tell) {
         int fur;
         Tex face;
         switch (kind) {
@@ -243,10 +249,11 @@ final class Models {
             m.translate(s * 0.3F, th - 0.04F, 0.0F);
             m.rotX(seated ? -0.9F : -s * sw);
             m.rotZ(s * 0.05F);
+            float arm = tell == Lore.TELL_ARMS ? 1.55F : 1.0F;
             m.tint(coat);
-            m.box(-0.065F, -0.52F * tall, -0.065F, 0.065F, 0.0F, 0.065F);
+            m.box(-0.065F, -0.52F * tall * arm, -0.065F, 0.065F, 0.0F, 0.065F);
             m.tint(fur);
-            m.box(-0.055F, -0.6F * tall, -0.055F, 0.055F, -0.52F * tall, 0.055F);
+            m.box(-0.055F, -0.6F * tall * arm, -0.055F, 0.055F, -0.52F * tall * arm, 0.055F);
             m.pop();
         }
         // голова
@@ -289,6 +296,24 @@ final class Models {
             }
             default -> {
             }
+        }
+        if (tell == Lore.TELL_EAR) {
+            m.tint(fur);
+            m.box(-0.04F, hs - 0.04F, -0.03F, 0.04F, hs + 0.16F, 0.03F);
+        } else if (tell == Lore.TELL_GRIN) {
+            m.tint(0xFF0A0606);
+            m.box(-0.155F, 0.055F, 0.181F, 0.155F, 0.1F, 0.192F, Mesh.F_NORTH);
+            m.tint(0xFFE8E0D0);
+            for (int i = 0; i < 6; i++) {
+                float tx = -0.13F + i * 0.052F;
+                m.box(tx, 0.085F, 0.192F, tx + 0.022F, 0.1F, 0.194F, Mesh.F_NORTH);
+            }
+        } else if (tell == Lore.TELL_EYES) {
+            int keep = m.curFlags;
+            m.flags(keep | Mesh.EMIT).tint(0xFFFF2020);
+            m.box(-0.11F, 0.19F, 0.181F, -0.05F, 0.245F, 0.195F, Mesh.F_NORTH);
+            m.box(0.05F, 0.19F, 0.181F, 0.11F, 0.245F, 0.195F, Mesh.F_NORTH);
+            m.flags(keep);
         }
         m.pop();
         m.pop();

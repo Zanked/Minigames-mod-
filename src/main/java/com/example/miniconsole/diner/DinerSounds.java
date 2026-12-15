@@ -22,7 +22,7 @@ public final class DinerSounds {
     public static final String[] IDS = {"amb_diner", "amb_dark", "sizzle", "heartbeat", "step1", "step2", "heavy_step", "fridge", "pickup",
             "sizzle_start", "ding", "burnt", "assemble", "pour", "coffee", "register", "serve", "cash", "deny", "trash", "scrub", "clean_done",
             "bell", "angry", "page", "flicker", "power_off", "power_on", "knock", "scratch", "glass_knock", "slide", "whisper", "breath",
-            "vanish", "sting", "scream", "music_box", "dawn", "fail", "ui_click", "night_start"};
+            "vanish", "sting", "scream", "music_box", "dawn", "fail", "ui_click", "night_start", "phone_ring", "phone_pick"};
 
     public static final Map<String, DeferredHolder<SoundEvent, SoundEvent>> BUNNY = make();
 

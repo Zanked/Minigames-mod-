@@ -112,6 +112,7 @@ final class DinerGame {
     private int scroll;
     private int scrollMax;
     private boolean useQueued;
+    private boolean refuseQueued;
     private boolean doneShown;
     private long phaseAt;
     private int lastPhase = -1;
@@ -345,8 +346,10 @@ final class DinerGame {
         }
         boolean use = useQueued;
         useQueued = false;
-        eng.update(dt, mxIn, mzIn, run, lookX, lookY, use, useHeld);
-        party.send(dt, use, useHeld);
+        boolean refuse = refuseQueued;
+        refuseQueued = false;
+        eng.update(dt, mxIn, mzIn, run, lookX, lookY, use, useHeld, refuse);
+        party.send(dt, use, useHeld, refuse);
         int n = eng.takeOpenNote();
         if (n >= 0) {
             noteOpen = n;
@@ -573,11 +576,17 @@ final class DinerGame {
             outCenter(s, cx, y, rw - 16, alpha(TXT_D, a));
             y += 11;
         }
+        List<String> rule = os.wrapLines(BunnyEngine.nightRule(eng.night()), Math.min(rw - 24, 300));
+        y += 3;
+        for (int i = 0; i < Math.min(3, rule.size()); i++) {
+            outCenter(rule.get(i), cx, y, rw - 16, alpha(0xFFFF8A80, a));
+            y += 11;
+        }
         if (eng.coop()) {
             outCenter(Tr.t("Вместе: зайчат ") + (eng.mateLines().size() + 1), cx, y + 4, rw - 16, alpha(GOOD, a));
         }
         if (eng.night() == 1) {
-            List<String> c = os.wrapLines(Tr.t("WASD — ходить, мышь — камера, Shift — бег, E — действие, Esc — пауза"), rw - 16);
+            List<String> c = os.wrapLines(Lore.t("WASD — ходить, мышь — камера, Shift — бег, E — действие, R — отказать гостю, Esc — пауза", "WASD — walk, mouse — camera, Shift — run, E — use, R — refuse a guest, Esc — pause"), rw - 16);
             int cy2 = ry + rh - 6 - Math.min(2, c.size()) * 10;
             for (int i = 0; i < Math.min(2, c.size()); i++) {
                 outCenter(c.get(i), cx, cy2 + i * 10, rw - 12, alpha(TXT_D, a * 0.8F));
@@ -662,6 +671,16 @@ final class DinerGame {
         if (!eng.powerOn()) {
             String pw = Tr.t("Нет света");
             out(pw, right - os.fnt().width(pw), ry2, BAD);
+            ry2 += 10;
+        }
+        if (eng.mimicsServed() > 0) {
+            String ms = os.ell(Lore.t("Чужих за столами: ", "Wrong guests seated: ") + eng.mimicsServed() + "/3", rw / 2 - 10);
+            out(ms, right - os.fnt().width(ms), ry2, BAD);
+            ry2 += 10;
+        }
+        if (eng.phoneRinging() && (Util.getMillis() / 400) % 2 == 0) {
+            String ph = os.ell(Lore.t("Звонит телефон", "Phone is ringing"), rw / 2 - 10);
+            out(ph, right - os.fnt().width(ph), ry2, 0xFFFFE0A0);
         }
         // снизу по центру: действие, удержание, совет, реплика, сообщение
         int cx = rx + rw / 2;
@@ -791,7 +810,7 @@ final class DinerGame {
         y += 16;
         String[] rows = {Tr.t("Заказов: ") + eng.served() + "/" + eng.quota(), Tr.t("Заработано: $") + eng.earned() + Tr.t(" (чаевые $") + eng.tips() + ")",
                 Tr.t("Бургеров: ") + eng.burgers() + Tr.t(" · Столиков убрано: ") + eng.cleaned(), Tr.t("Ушли без заказа: ") + eng.lost(),
-                Tr.t("Всего денег: $") + P.money};
+                Tr.t("Всего денег: $") + P.money, Lore.t("Чужих замечено: ", "Wrong guests spotted: ") + eng.mimicsCaught()};
         for (String s : rows) {
             outCenter(s, cx, y, rw - 12, TXT_D);
             y += 11;
@@ -966,6 +985,8 @@ final class DinerGame {
                     sfx("ui_click", 1.0F, 0.6F);
                 } else if (keyCode == 69) {
                     useQueued = true;
+                } else if (keyCode == 82) {
+                    refuseQueued = true;
                 }
                 return true;
             }

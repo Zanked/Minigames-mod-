@@ -294,5 +294,19 @@
         "name": "miniconsole:bunny/night_start"
       }
     ]
+  },
+  "bunny.phone_ring": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/phone_ring"
+      }
+    ]
+  },
+  "bunny.phone_pick": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/phone_pick"
+      }
+    ]
   }
 }

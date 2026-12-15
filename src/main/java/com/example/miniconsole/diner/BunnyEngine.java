@@ -60,6 +60,11 @@ public final class BunnyEngine {
      * useHeld — E держится.
      */
     public void update(float dt, float mx, float mz, boolean run, float lookX, float lookY, boolean use, boolean useHeld) {
+        update(dt, mx, mz, run, lookX, lookY, use, useHeld, false);
+    }
+
+    /** То же, плюс refuse — R в этом кадре (отказать гостю у кассы). */
+    public void update(float dt, float mx, float mz, boolean run, float lookX, float lookY, boolean use, boolean useHeld, boolean refuse) {
         in.mx = mx;
         in.mz = mz;
         in.run = run;
@@ -67,6 +72,8 @@ public final class BunnyEngine {
         in.lookY = lookY;
         in.use = use;
         in.useHeld = useHeld;
+        in.refuse = refuse;
+        lastNight = g.night;
         g.update(dt, in);
     }
 
@@ -256,16 +263,42 @@ public final class BunnyEngine {
         return Story.NOTES;
     }
 
+    /** «Записка» с правилами смены (лист у телефона). */
+    public static final int RULES_NOTE = 99;
+    private static int lastNight = 1;
+
     public static String noteTitle(int i) {
+        if (i == RULES_NOTE) {
+            return Lore.rulesTitle();
+        }
         return Story.noteTitle(i);
     }
 
     public static String noteText(int i) {
+        if (i == RULES_NOTE) {
+            return Lore.rulesText(lastNight);
+        }
         return Story.noteText(i);
     }
 
     public static String nightLine(int n) {
         return Story.nightLine(n);
+    }
+
+    public static String nightRule(int n) {
+        return Lore.nightRule(n);
+    }
+
+    public int mimicsServed() {
+        return g.mimicsServed;
+    }
+
+    public int mimicsCaught() {
+        return g.mimicsCaught;
+    }
+
+    public boolean phoneRinging() {
+        return g.phoneRing > 0.0F;
     }
 
     public static String ending(boolean allNotes) {

@@ -51,6 +51,8 @@ final class Diner {
     static final float[] COFFEE = {3.7F, 3.2F};
     static final float[] TRASH = {2.6F, 9.55F};
     static final float[] FUSE = {13.05F, 12.9F};
+    /** Телефон и лист правил на задней стене кухни (между холодильником и мусоркой). */
+    static final float[] PHONE = {1.6F, 9.35F};
     static final float[] DOORWAY = {12.5F, 10.25F};
     static final float[] DOOR_OUT = {16.2F, 2.3F};
     static final float[] DOOR_IN = {13.2F, 2.3F};
@@ -464,6 +466,17 @@ final class Diner {
         m.box(11.72F, 0.0F, 12.38F, 12.12F, 0.32F, 12.78F);
         m.tint(0xFF6A5A40);
         m.box(11.9F, 0.2F, 12.55F, 11.94F, 1.4F, 12.59F);
+        // телефон и правила смены на задней стене кухни
+        m.tex(Textures.WHITE).tint(0xFF7A1E1E);
+        m.box(1.12F, 1.25F, HALL_D - 0.09F, 1.42F, 1.7F, HALL_D, Mesh.F_SOUTH | Mesh.F_EAST | Mesh.F_WEST | Mesh.F_TOP | Mesh.F_BOTTOM);
+        m.tint(0xFF2A1010);
+        m.box(1.15F, 1.6F, HALL_D - 0.14F, 1.39F, 1.68F, HALL_D - 0.09F);
+        m.box(1.16F, 1.55F, HALL_D - 0.13F, 1.2F, 1.68F, HALL_D - 0.09F);
+        m.box(1.34F, 1.55F, HALL_D - 0.13F, 1.38F, 1.68F, HALL_D - 0.09F);
+        m.tint(0xFF1A1A1A);
+        m.box(1.26F, 0.95F, HALL_D - 0.05F, 1.28F, 1.25F, HALL_D - 0.03F);
+        m.tex(Textures.WHITE).tint(0xFFFFFFFF);
+        m.picZ(Textures.RULES, HALL_D - 0.012F, 1.6F, 2.25F, 1.05F, 1.9F, false);
         // щиток на задней стене
         m.tex(Textures.METAL).tint(0xFF4A4E4A);
         m.box(12.75F, 1.05F, BZ1 - 0.08F, 13.35F, 1.65F, BZ1, Mesh.F_SOUTH | Mesh.F_EAST | Mesh.F_WEST | Mesh.F_TOP | Mesh.F_BOTTOM);

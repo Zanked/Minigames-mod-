@@ -122,10 +122,23 @@ public final class BunnyParty {
 
     /** Каждый кадр, после шага игры. use — E нажата в этом кадре, useHeld — держится. */
     public void send(float dt, boolean use, boolean useHeld) {
+        send(dt, use, useHeld, false);
+    }
+
+    public void send(float dt, boolean use, boolean useHeld, boolean refuse) {
         if (!online) {
             return;
         }
         BunnyGame g = eng.game();
+        if (g.guest && refuse && g.target == BunnyGame.A_REGISTER) {
+            net.data(0, Wire.pack(o -> {
+                o.writeByte(M_USE);
+                o.writeByte(BunnyGame.A_REFUSE);
+                o.writeFloat(g.px);
+                o.writeFloat(g.pz);
+                o.writeFloat(g.pyaw);
+            }));
+        }
         if (g.guest && use && g.target != BunnyGame.A_NONE) {
             net.data(0, Wire.pack(o -> {
                 o.writeByte(M_USE);

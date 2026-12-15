@@ -34,6 +34,7 @@ final class Textures {
     static final Tex WOOD = new Tex(32, 32);
     static final Tex FUSE = new Tex(16, 16);
     static final Tex PAPER = new Tex(16, 16);
+    static final Tex RULES = new Tex(16, 16);
     static final Tex CLOCK = new Tex(32, 32);
     // ---- вывески и картинки
     static final Tex NEON = new Tex(128, 32);
@@ -166,6 +167,14 @@ final class Textures {
         FUSE.rect(3, 12, 10, 2, 0xFFE0B020);
         noise(FUSE, r, 5);
         // записка
+        RULES.fill(0xFFE8E2D2);
+        RULES.rect(0, 0, 16, 3, 0xFFB02020);
+        RULES.rect(4, 1, 8, 1, 0xFFF0E0D0);
+        for (int i = 0; i < 5; i++) {
+            RULES.rect(2, 5 + i * 2, 3 + (i * 5) % 9, 1, 0xFF4A4038);
+            RULES.rect(1, 5 + i * 2, 1, 1, 0xFFB02020);
+        }
+        RULES.rect(0, 15, 16, 1, 0xFFB8B0A0);
         PAPER.fill(0xFFE4DECE);
         for (int y = 3; y < 15; y += 2) {
             PAPER.rect(2, y, 9 + r.nextInt(4), 1, 0xFF6A6460);
