@@ -242,6 +242,17 @@ final class MysteryTalk {
                     queue(i, fill(pick(HEARD), n[1], -1, n[2], b), 0.8F + rnd.nextFloat(), false);
                 }
             }
+            case MysteryBot.N_SNEEZE_SAW -> {
+                accuse(i, n[1]);
+                queue(i, fill(pick(SNEEZE_SAW), n[1], -1, -1, b), 0.5F + rnd.nextFloat(), false);
+            }
+            case MysteryBot.N_SNEEZE_HEARD -> {
+                if (rnd.nextFloat() < 0.6F) {
+                    queue(i, fill(pick(SNEEZE_HEARD), -1, -1, n[2], b), 0.6F + rnd.nextFloat(), false);
+                }
+            }
+            case MysteryBot.N_CATNIP -> queue(i, fill(pick(CATNIP), -1, -1, -1, b), 0.4F, false);
+            case MysteryBot.N_FISH -> queue(i, fill(pick(FISH), -1, -1, -1, b), 0.4F, false);
             case MysteryBot.N_SAW_DISGUISE -> {
                 accuse(i, n[1]);
                 queue(i, fill(pick(DISGUISE), n[1], n[2], -1, b), 0.8F + rnd.nextFloat(), false);
@@ -1047,6 +1058,13 @@ final class MysteryTalk {
             {"{A} стоял у тела {B}!!", "{A} was standing over {B}!!"}};
     static final String[][] HEARD = {{"кто-то кричал {R}", "someone screamed {R}"}, {"что это было??", "what was that??"}, {"слышали?? {R}", "did you hear that?? {R}"},
             {"там кто-то мяукнул {R}", "somebody yowled {R}"}};
+    static final String[][] SNEEZE_SAW = {{"{A} чихнул! злодей же весь в перьях!!", "{A} sneezed! the killer is covered in feathers!!"},
+            {"апчхи?? {A}, а ну покажи лапы", "achoo?? {A}, show me your paws"}, {"{A} чихает... подозрительно", "{A} is sneezing... sus"}};
+    static final String[][] SNEEZE_HEARD = {{"кто-то чихнул {R}!", "someone sneezed {R}!"}, {"слышали чих? {R}", "did you hear that sneeze? {R}"},
+            {"будь здоров... кто бы ты ни был", "bless you... whoever you are"}};
+    static final String[][] CATNIP = {{"мррр мята", "purrr catnip"}, {"я танцую и не могу остановиться", "i'm dancing and can't stop"}, {"МЯТАААА", "CATNIIIP"}};
+    static final String[][] FISH = {{"ням рыбка", "nom fish"}, {"кто-то уронил рыбку, теперь она моя", "someone dropped a fish, it's mine now"},
+            {"рыбка! теперь я быстрый", "fish! now i'm fast"}};
     static final String[][] DISGUISE = {{"{A} переоделся в {Ba}!! это злодей", "{A} is dressed as {B}!! killer!!"},
             {"стоп, {B} же выбит... это {A} в шапке!", "wait, {B} is out... thats {A} in a hat!"}};
     static final String[][] CAUGHT = {{"ПОЙМАЛИ!!", "GOT HIM!!"}, {"ура!!", "yay!!"}, {"так ему", "serves him right"}, {"мокрый злодей лол", "soggy villain lol"},

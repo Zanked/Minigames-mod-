@@ -56,6 +56,7 @@ final class MysteryArt {
             }
         }
         furniture();
+        lockedDoors();
         lamps();
         roof();
         for (MMesh[] lv : tiles) {
@@ -472,7 +473,8 @@ final class MysteryArt {
             }
             wallPart(d, x, z, fx, fz, b0, 2.85F, 3.0F, nxn, nzn, p[3], 0.03F);
             // картины в жилых комнатах
-            if (stripes && st != MysteryMap.S_KITCHEN && st != MysteryMap.S_BATH && st != MysteryMap.S_GREEN && ((x * 13 + z * 7 + d) % 5) == 0) {
+            if (stripes && st != MysteryMap.S_KITCHEN && st != MysteryMap.S_BATH && st != MysteryMap.S_GREEN && ((x * 13 + z * 7 + d) % 5) == 0
+                    && !map.locked[MysteryMap.idx(l, x, z)]) {
                 painting(d, x, z, fx, fz, b0, nxn, nzn);
             }
         }
@@ -606,6 +608,65 @@ final class MysteryArt {
             quad(x + 0.28F, b0 + 1.45F, pi, x + 0.72F, b0 + 1.45F, pi, x + 0.72F, b0 + 2.15F, pi, x + 0.28F, b0 + 2.15F, pi, 0, 0, nz, art, false);
             quad(x + 0.42F, b0 + 1.7F, pi + nz * 0.012F, x + 0.58F, b0 + 1.7F, pi + nz * 0.012F, x + 0.58F, b0 + 1.95F, pi + nz * 0.012F,
                     x + 0.42F, b0 + 1.95F, pi + nz * 0.012F, 0, 0, nz, 0xE8D8B8, false);
+        }
+    }
+
+    /** Запертые двери на улицу: дубовая дверь с наличником, ручкой и тяжёлым засовом (изнутри дома). */
+    private void lockedDoors() {
+        for (int c = 0; c < map.locked.length; c++) {
+            if (!map.locked[c]) {
+                continue;
+            }
+            int l = MysteryMap.lvlOf(c);
+            int x = MysteryMap.xOf(c);
+            int z = MysteryMap.zOf(c);
+            for (int d = 0; d < 4; d++) {
+                int dx = d == 0 ? 1 : d == 1 ? -1 : 0;
+                int dz = d == 2 ? 1 : d == 3 ? -1 : 0;
+                int nx = x + dx;
+                int nz = z + dz;
+                if (!MysteryMap.inside(nx, nz)) {
+                    continue;
+                }
+                int n = MysteryMap.idx(l, nx, nz);
+                if (map.outdoor[n] || map.kind[n] != MysteryMap.FLOOR) {
+                    continue;
+                }
+                float b0 = MysteryMap.base(l);
+                begin(l, nx + 0.5F, nz + 0.5F, map.room[n], false);
+                // соседняя запертая клетка — общая двустворчатая дверь без щели посередине
+                boolean prevL = dz != 0 ? map.locked[MysteryMap.idx(l, x - 1, z)] : map.locked[MysteryMap.idx(l, x, z - 1)];
+                boolean nextL = dz != 0 ? map.locked[MysteryMap.idx(l, x + 1, z)] : map.locked[MysteryMap.idx(l, x, z + 1)];
+                float a0 = prevL ? 0.0F : 0.12F;
+                float a1 = nextL ? 1.0F : 0.88F;
+                int wood = 0x6A3E26;
+                int dark = 0x4A2A1A;
+                int trim = 0x5A3A28;
+                int metal = 0xC8A048;
+                // плоскость стены со стороны комнаты
+                float face = dz == -1 || dx == -1 ? 0 : 1;
+                float s = dz != 0 ? -dz : -dx;   // от стены в комнату: -1 или +1 по оси нормали
+                float w0 = (dz != 0 ? z : x) + face;
+                // (u, y, depth) -> мир
+                float[][] parts = {
+                        {a0 - 0.06F, 0, a1 + 0.06F, 2.38F, 0.0F, 0.03F, trim},
+                        {a0, 0, a1, 2.28F, 0.03F, 0.06F, wood},
+                        {a0 + 0.06F, 1.25F, a1 - 0.06F, 2.15F, 0.06F, 0.075F, dark},
+                        {a0 + 0.06F, 0.12F, a1 - 0.06F, 1.1F, 0.06F, 0.075F, dark},
+                        {a0, 1.02F, a1, 1.16F, 0.06F, 0.11F, 0x3A3A44},
+                        {a0 + (nextL ? 0.8F : 0.62F), 1.0F, a0 + (nextL ? 0.88F : 0.7F), 1.18F, 0.11F, 0.15F, metal}};
+                for (float[] q : parts) {
+                    float u0 = q[0];
+                    float u1 = q[2];
+                    float d0 = w0 - s * q[4];
+                    float d1 = w0 - s * q[5];
+                    if (dz != 0) {
+                        box(x + u0, b0 + q[1], Math.min(d0, d1), x + u1, b0 + q[3], Math.max(d0, d1), (int) q[6]);
+                    } else {
+                        box(Math.min(d0, d1), b0 + q[1], z + u0, Math.max(d0, d1), b0 + q[3], z + u1, (int) q[6]);
+                    }
+                }
+            }
         }
     }
 

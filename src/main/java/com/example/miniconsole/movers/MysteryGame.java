@@ -37,8 +37,11 @@ final class MysteryGame {
     static final float MELEE_RANGE = 1.75F;
     static final float MELEE_CD = 1.2F;
     static final float THROW_CD = 6.0F;
-    static final float PILLOW_RETURN = 20.0F;
-    static final float GUN_CD = 1.5F;
+    static final float PILLOW_RETURN = 7.0F;
+    static final float GUN_CD = 4.0F;
+    /** Перезарядка злодея после выбивания (не выбить всех подряд) и задержка подушки в начале ночи. */
+    static final float KILL_CD = 5.0F;
+    static final float KILLER_START = 10.0F;
     static final float GUN_RANGE = 30.0F;
     static final int COINS_FOR_GUN = 10;
     static final int COIN_SLOTS = 14;
@@ -116,6 +119,9 @@ final class MysteryGame {
     static final int I_BANANA = 1;
     static final int I_DUCK = 2;
     static final int I_BOX = 3;
+    static final int I_CATNIP = 4;
+    static final int I_YARN = 5;
+    static final int I_FISH = 6;
     static final int S_FLOOR = 0;
     static final int S_FLY = 1;
     static final int S_PEEL = 2;
@@ -129,6 +135,10 @@ final class MysteryGame {
     static final int X_BOX = 10;
     static final int X_MEOW_ANGRY = 11;
     static final int X_DISGUISE = 12;
+    static final int X_SNEEZE = 13;
+    static final int X_PURR = 14;
+    static final int X_EAT = 15;
+    static final int X_YARN = 16;
 
     static final float DISGUISE_TIME = 22.0F;
 
@@ -140,6 +150,8 @@ final class MysteryGame {
         int hat;
         int level;
         int style;
+        /** Победная фраза (номер в MysteryUi.PHRASES), -1 — нет. */
+        int phrase = -1;
         int role;
         boolean alive = true;
         boolean spirit;
@@ -217,6 +229,15 @@ final class MysteryGame {
         int held;
         boolean inBox;
         int disguise = -1;
+        /** Полная перезарядка (для колечка у прицела). */
+        float atkMax = 1;
+        /** Когда злодей чихнёт (-1 — не собирается); сколько ещё показывать «Апчхи!». */
+        float sneezeAt = -1;
+        float sneezeT;
+        /** Под кошачьей мятой: кружится и танцует. */
+        float catnipT;
+        /** Съел рыбку: бежит быстрее. */
+        float fishT;
         /** «Последний герой»: сколько ударов подушкой ещё выдержит; неуязвимость после удара. */
         int lives = 1;
         float invulT;
@@ -471,6 +492,11 @@ final class MysteryGame {
             p.tookGun = false;
             p.stars = 0;
             p.pState = 0;
+            p.sneezeAt = -1;
+            p.sneezeT = 0;
+            p.catnipT = 0;
+            p.fishT = 0;
+            p.atkMax = 1;
             p.held = 0;
             p.inBox = false;
             p.disguise = -1;
@@ -512,10 +538,10 @@ final class MysteryGame {
         items.clear();
         racePuddles.clear();
         java.util.Set<Integer> used = new java.util.HashSet<>();
-        int[][] plan = {{I_BANANA, 5}, {I_DUCK, 7}, {I_BOX, 3}};
+        int[][] plan = {{I_BANANA, 5}, {I_DUCK, 7}, {I_BOX, 3}, {I_CATNIP, 3}, {I_YARN, 3}, {I_FISH, 4}};
         for (int[] pl : plan) {
             for (int k = 0; k < pl[1]; k++) {
-                int c = freeCell(used, pl[0] == I_BOX ? 3.0F : 1.5F);
+                int c = freeCell(used, pl[0] == I_BOX || pl[0] == I_CATNIP ? 3.0F : 1.5F);
                 if (c >= 0) {
                     used.add(c);
                     spawnItem(pl[0], c);
@@ -612,7 +638,8 @@ final class MysteryGame {
                         int xi = (int) Math.floor(nx);
                         int zi = (int) Math.floor(nz);
                         if (map.walkable(l, xi, zi)) {
-                            it.state = S_PEEL;
+                            it.state = it.type == I_FISH ? S_FLOOR : S_PEEL;
+                            it.cd = it.type == I_FISH ? 0.8F : 0;
                             it.lvl = l;
                             it.x = nx;
                             it.z = nz;
@@ -632,7 +659,7 @@ final class MysteryGame {
                 if (it.t > 45) {
                     items.remove(k);
                 }
-            } else if (it.type == I_DUCK && (it.vx != 0 || it.vz != 0)) {
+            } else if ((it.type == I_DUCK || it.type == I_YARN) && (it.vx != 0 || it.vz != 0)) {
                 // пнутая уточка катится
                 MysteryMap.Body b = new MysteryMap.Body();
                 b.x = it.x;
@@ -640,11 +667,24 @@ final class MysteryGame {
                 b.y = it.y;
                 b.lvl = it.lvl;
                 b.r = 0.12F;
+                float wantX = b.x + it.vx * dt;
+                float wantZ = b.z + it.vz * dt;
                 map.move(b, it.vx * dt, it.vz * dt);
+                // клубок отскакивает от стен
+                if (it.type == I_YARN) {
+                    if (Math.abs(b.x - wantX) > 1e-3F) {
+                        it.vx = -it.vx * 0.6F;
+                    }
+                    if (Math.abs(b.z - wantZ) > 1e-3F) {
+                        it.vz = -it.vz * 0.6F;
+                    }
+                    it.t += (float) Math.hypot(it.vx, it.vz) * dt * 5;   // крутится
+                }
                 it.x = b.x;
                 it.z = b.z;
-                it.vx *= Math.max(0, 1 - dt * 4);
-                it.vz *= Math.max(0, 1 - dt * 4);
+                float fr = it.type == I_YARN ? 1.1F : 4;
+                it.vx *= Math.max(0, 1 - dt * fr);
+                it.vz *= Math.max(0, 1 - dt * fr);
                 if (Math.abs(it.vx) + Math.abs(it.vz) < 0.05F) {
                     it.vx = 0;
                     it.vz = 0;
@@ -664,6 +704,39 @@ final class MysteryGame {
                 continue;
             }
             float d = (float) Math.hypot(it.x - p.b.x, it.z - p.b.z);
+            if (it.type == I_CATNIP && d < 0.6F && it.cd <= 0 && p.catnipT <= 0 && !p.inBox) {
+                // кошачья мята: 4 секунды счастья и танцев
+                it.cd = 25;
+                p.catnipT = 4.0F;
+                p.emote = 1;
+                p.emoteT = 4.0F;
+                p.silly += 2;
+                addFx(X_PURR, p.b.x, p.b.y + 0.6F, p.b.z, 0, 0, 0);
+                fx.get(fx.size() - 1).who = i;
+                continue;
+            }
+            if (it.type == I_YARN && d < 0.5F && it.cd <= 0 && moved > dt * 0.5F) {
+                it.cd = 0.4F;
+                float m = Math.max(0.1F, (float) Math.hypot(p.vx, p.vz));
+                float kx = (it.x - p.b.x) / Math.max(0.1F, d);
+                float kz = (it.z - p.b.z) / Math.max(0.1F, d);
+                it.vx = (kx * 0.6F + p.vx / m * 0.4F) * 5.0F;
+                it.vz = (kz * 0.6F + p.vz / m * 0.4F) * 5.0F;
+                addFx(X_YARN, it.x, it.y + 0.1F, it.z, 0, 0, 0);
+                continue;
+            }
+            if (it.type == I_FISH && it.state == S_FLOOR && d < 0.6F && it.cd <= 0 && !p.inBox) {
+                if (p.bot) {
+                    // боты не могут устоять — съедают сразу
+                    items.remove(k);
+                    eat(i, p);
+                } else if (p.held == 0) {
+                    p.held = I_FISH;
+                    items.remove(k);
+                    addFx(X_BOX, p.b.x, p.b.y + 0.3F, p.b.z, 0, 0, 0);
+                }
+                continue;
+            }
             if (it.type == I_BANANA && it.state == S_FLOOR && d < 0.6F && p.held == 0 && !p.inBox) {
                 p.held = I_BANANA;
                 items.remove(k);
@@ -691,12 +764,20 @@ final class MysteryGame {
         }
     }
 
+    /** Съесть рыбку: «ням» и 6 секунд бегает быстрее. */
+    void eat(int i, Player p) {
+        p.fishT = 6.0F;
+        addFx(X_EAT, p.b.x, p.b.y + 0.6F, p.b.z, 0, 0, 0);
+        fx.get(fx.size() - 1).who = i;
+    }
+
     private void throwBanana(int i) {
         Player p = players[i];
+        int type = p.held;
         p.held = 0;
         Item it = new Item();
         it.id = nextId++;
-        it.type = I_BANANA;
+        it.type = type;
         it.state = S_FLY;
         it.owner = i;
         float cp = (float) Math.cos(p.pitch);
@@ -816,6 +897,18 @@ final class MysteryGame {
         }
         p.chatT = Math.max(0, p.chatT - dt);
         p.invulT = Math.max(0, p.invulT - dt);
+        p.sneezeT = Math.max(0, p.sneezeT - dt);
+        p.catnipT = Math.max(0, p.catnipT - dt);
+        p.fishT = Math.max(0, p.fishT - dt);
+        if (p.sneezeAt > 0 && time >= p.sneezeAt && phase == PLAY) {
+            p.sneezeAt = -1;
+            if (p.alive) {
+                // «Апчхи!» — аллергия на перья выдаёт злодея (слышно метров за 10)
+                p.sneezeT = 1.4F;
+                addFx(X_SNEEZE, p.b.x, p.b.y + 0.8F, p.b.z, 0, 0, 0);
+                fx.get(fx.size() - 1).who = indexOf(p);
+            }
+        }
         if (p.disguiseT > 0) {
             p.disguiseT -= dt;
             if (p.disguiseT <= 0 || !p.alive) {
@@ -860,10 +953,10 @@ final class MysteryGame {
         float wz = cy * f - sy * s;
         if (p.spirit) {
             float sp = SPIRIT_SPEED * (p.inSneak ? 0.5F : 1.0F);
-            p.b.x = Math.max(-4, Math.min(MysteryMap.W + 4, p.b.x + wx * sp * dt));
-            p.b.z = Math.max(-4, Math.min(MysteryMap.D + 4, p.b.z + wz * sp * dt));
+            p.b.x = Math.max(4.6F, Math.min(43.4F, p.b.x + wx * sp * dt));   // дух летает только в доме
+            p.b.z = Math.max(4.6F, Math.min(27.4F, p.b.z + wz * sp * dt));
             float up = (p.inUp ? 1 : 0) - (p.inDown ? 1 : 0);
-            p.spiritY = Math.max(-2.5F, Math.min(9.5F, p.spiritY + up * sp * 0.7F * dt));
+            p.spiritY = Math.max(MysteryMap.base(0) + 0.3F, Math.min(MysteryMap.base(2) + MysteryMap.CEIL - 0.3F, p.spiritY + up * sp * 0.7F * dt));
             p.b.lvl = Math.max(0, Math.min(MysteryMap.LV - 1, (int) Math.floor(p.spiritY / MysteryMap.H) + 1));
             p.moving = len > 0.1F;
             p.walk += dt * 6;
@@ -880,7 +973,10 @@ final class MysteryGame {
             gravity(p, dt);
             return;
         }
-        float speed = (p.sneak ? SNEAK : WALK) * speedMul();
+        float speed = (p.sneak ? SNEAK : WALK) * speedMul() * (p.fishT > 0 ? 1.25F : 1.0F);
+        if (p.catnipT > 0) {
+            speed = 0;   // под мятой котик танцует на месте
+        }
         if (p.inBox) {
             speed = SNEAK * 0.9F;
         }
@@ -975,7 +1071,7 @@ final class MysteryGame {
             }
             if (p.wantAttack) {
                 p.wantAttack = false;
-                if (p.alive && phase == PLAY) {
+                if (p.alive && phase == PLAY && p.catnipT <= 0) {
                     if (p.inBox && (p.role == KILLER && p.pillow || p.armed())) {
                         leaveBox(i);   // выскочить из коробки и сразу ударить
                     }
@@ -988,8 +1084,8 @@ final class MysteryGame {
             }
             if (p.wantThrow) {
                 p.wantThrow = false;
-                if (p.alive && phase == PLAY && !p.inBox) {
-                    if (p.held == I_BANANA) {
+                if (p.alive && phase == PLAY && !p.inBox && p.catnipT <= 0) {
+                    if (p.held == I_BANANA || p.held == I_FISH) {
                         throwBanana(i);
                     } else if (p.role == KILLER && p.pillow && p.throwCd <= 0 && !truce()) {
                         throwPillow(i);
@@ -1036,6 +1132,11 @@ final class MysteryGame {
             return;
         }
         int s = secretNear(p);
+        if (s < 0 && p.held == I_FISH) {
+            p.held = 0;
+            eat(i, p);
+            return;
+        }
         if (s >= 0) {
             int to = map.secret[s];
             p.b.lvl = MysteryMap.lvlOf(to);
@@ -1138,7 +1239,7 @@ final class MysteryGame {
 
     /** «Последний герой»: первые секунды злодеи только разбегаются. */
     boolean truce() {
-        return mode == M_SURVIVOR && time < 8;
+        return phase == PLAY && time < (mode == M_SURVIVOR ? 8 : KILLER_START);
     }
 
     private void melee(int i) {
@@ -1147,6 +1248,7 @@ final class MysteryGame {
             return;
         }
         p.atkCd = MELEE_CD;
+        p.atkMax = MELEE_CD;
         p.swingT = 0.4F;
         events |= E_SWING;
         p.disguiseT = Math.min(p.disguiseT, 0.01F);
@@ -1180,6 +1282,21 @@ final class MysteryGame {
         }
     }
 
+    /** Злодей кого-то выбил: перезарядка и «аллергия на перья» — чихнёт один раз в случайный момент. */
+    private void afterKill(Player k) {
+        if (mode == M_SURVIVOR) {
+            k.atkCd = Math.max(k.atkCd, 2.0F);
+            k.atkMax = Math.max(k.atkMax, 2.0F);
+            return;
+        }
+        k.atkCd = Math.max(k.atkCd, KILL_CD);
+        k.atkMax = KILL_CD;
+        k.throwCd = Math.max(k.throwCd, KILL_CD);
+        if (k.sneezeAt < 0) {
+            k.sneezeAt = time + 5 + rnd.nextFloat() * 15;
+        }
+    }
+
     private void throwPillow(int i) {
         Player p = players[i];
         p.pillow = false;
@@ -1195,9 +1312,10 @@ final class MysteryGame {
         p.ppx = p.b.x + dx * 0.3F;
         p.ppy = p.eyeY() - 0.1F;
         p.ppz = p.b.z + dz * 0.3F;
-        p.pvx = dx * 15;
-        p.pvy = dy * 15 + 1.5F;
-        p.pvz = dz * 15;
+        // летит прямо и быстро, как метательный нож
+        p.pvx = dx * 21;
+        p.pvy = dy * 21;
+        p.pvz = dz * 21;
         p.pLvl = p.b.lvl;
         events |= E_THROW;
     }
@@ -1215,7 +1333,6 @@ final class MysteryGame {
                 float nx = k.ppx + k.pvx * h;
                 float ny = k.ppy + k.pvy * h;
                 float nz = k.ppz + k.pvz * h;
-                k.pvy -= 7.0F * h;
                 for (int j = 0; j < MAX; j++) {
                     Player q = players[j];
                     if (j == i || !q.here || !q.alive || q.role == KILLER) {
@@ -1227,7 +1344,7 @@ final class MysteryGame {
                         return;
                     }
                 }
-                if (solid(nx, ny, nz) || k.pT > 3) {
+                if (solid(nx, ny, nz) || k.pT > 1.5F) {
                     land(i, k.ppx, k.ppy, k.ppz);
                     return;
                 }
@@ -1516,6 +1633,7 @@ final class MysteryGame {
                 knocks.remove(0);
             }
             players[by].kills++;
+            afterKill(players[by]);
             feed(F_KNOCK, j, -1);
         }
         if (q.gun) {
@@ -1565,12 +1683,7 @@ final class MysteryGame {
                 events |= E_GUN_PICK;
                 feed(F_GUN_PICK, i, -1);
             }
-            if (p.role == KILLER && p.pState == 2 && p.b.lvl == p.pLvl && Math.hypot(p.ppx - p.b.x, p.ppz - p.b.z) < 0.8F) {
-                p.pState = 0;
-                p.pillow = true;
-                p.throwCd = THROW_CD;
-                events |= E_PILLOW_BACK;
-            }
+
         }
     }
 
@@ -1679,6 +1792,10 @@ final class MysteryGame {
         winReason = reason;
         events |= E_END;
         awards();
+        int h = hero();
+        if (h >= 0) {
+            players[h].stars += 3;
+        }
         for (int i = 0; i < MAX; i++) {
             Player p = players[i];
             if (!p.here) {
@@ -1794,6 +1911,18 @@ final class MysteryGame {
             return true;
         }
         return me < 0 || phase == END || !players[me].alive;
+    }
+
+    /** Герой ночи: невинный (не детектив), который облил злодея; -1 — нет. */
+    int hero() {
+        for (int i = 0; i < MAX; i++) {
+            Player q = players[i];
+            if (q.here && q.role == KILLER && !q.alive && q.cause == C_WATER && q.knockedBy >= 0 && q.knockedBy < MAX
+                    && players[q.knockedBy].role == INNOCENT) {
+                return q.knockedBy;
+            }
+        }
+        return -1;
     }
 
     boolean won(int i) {
@@ -2004,6 +2133,8 @@ final class MysteryGame {
             o.writeByte(p.warp);
             o.writeByte(Math.min(15, p.lives) | (p.invulT > 0 ? 16 : 0));
             o.writeByte(p.ammo < 0 ? 255 : Math.min(254, p.ammo));
+            o.writeByte((p.sneezeT > 0 ? 1 : 0) | (p.catnipT > 0 ? 2 : 0) | (p.fishT > 0 ? 4 : 0) | (p.held == I_FISH ? 8 : 0));
+            o.writeByte(Math.min(255, Math.round(p.atkMax * 20)));
             boolean show = phase == END || p.role == DETECTIVE && p.alive && p.gun;
             o.writeByte(show ? p.role : UNKNOWN);
             if (phase == END) {
@@ -2022,7 +2153,7 @@ final class MysteryGame {
         for (int k = 0; k < Math.min(60, items.size()); k++) {
             Item it = items.get(k);
             o.writeInt(it.id);
-            o.writeByte(it.type | it.state << 4);
+            o.writeByte(it.type | (it.type == I_CATNIP ? (it.cd > 0 ? 1 : 0) : it.state) << 4);
             o.writeByte(it.lvl);
             o.writeFloat(it.x);
             o.writeFloat(it.y);
@@ -2177,6 +2308,14 @@ final class MysteryGame {
             p.invulT = (lv & 16) != 0 ? 0.5F : 0;
             int am = in.readUnsignedByte();
             p.ammo = am == 255 ? -1 : am;
+            int f3 = in.readUnsignedByte();
+            p.sneezeT = (f3 & 1) != 0 ? 0.5F : 0;
+            p.catnipT = (f3 & 2) != 0 ? 0.5F : 0;
+            p.fishT = (f3 & 4) != 0 ? 0.5F : 0;
+            if ((f3 & 8) != 0) {
+                p.held = I_FISH;
+            }
+            p.atkMax = Math.max(0.05F, in.readUnsignedByte() / 20.0F);
             int role = in.readUnsignedByte();
             if (phase == END) {
                 p.kills = in.readUnsignedByte();
@@ -2377,9 +2516,9 @@ final class MysteryGame {
         p.pitch = Math.max(-1.5F, Math.min(1.5F, pitch));
         p.silent = 0;
         if (p.spirit) {
-            p.b.x = Math.max(-4, Math.min(MysteryMap.W + 4, x));
-            p.b.z = Math.max(-4, Math.min(MysteryMap.D + 4, z));
-            p.spiritY = Math.max(-2.5F, Math.min(9.5F, sy));
+            p.b.x = Math.max(4.6F, Math.min(43.4F, x));
+            p.b.z = Math.max(4.6F, Math.min(27.4F, z));
+            p.spiritY = Math.max(MysteryMap.base(0) + 0.3F, Math.min(MysteryMap.base(2) + MysteryMap.CEIL - 0.3F, sy));
             p.b.lvl = Math.max(0, Math.min(MysteryMap.LV - 1, lvl));
             p.moving = moving;
             return;

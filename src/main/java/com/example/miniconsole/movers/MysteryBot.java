@@ -126,6 +126,7 @@ final class MysteryBot {
         java.util.Arrays.fill(trust, 50);
         java.util.Arrays.fill(metT, -99);
         java.util.Arrays.fill(seenOut, false);
+        java.util.Arrays.fill(reported, false);
         lieTarget = -1;
         heardFx = 0;
         investigate = -1;
@@ -141,6 +142,8 @@ final class MysteryBot {
     private final float[] metT = new float[MysteryGame.MAX];
     /** Знаю, что этот котик выбит (видел или узнал из ленты). */
     final boolean[] seenOut = new boolean[MysteryGame.MAX];
+    /** Найденные тела (о каждом рассказать один раз). */
+    private final boolean[] reported = new boolean[MysteryGame.MAX];
     /** Злодей: кого сваливать в чате. */
     int lieTarget = -1;
     private int heardFx;
@@ -162,6 +165,10 @@ final class MysteryBot {
     static final int N_HEARD = 5;         // слышал вопль
     static final int N_SAW_DISGUISE = 6;  // a — переодетый b
     static final int N_SAW_BOX = 7;
+    static final int N_SNEEZE_SAW = 8;    // a чихнул у меня на глазах
+    static final int N_SNEEZE_HEARD = 9;  // кто-то чихнул в комнате b
+    static final int N_CATNIP = 10;
+    static final int N_FISH = 11;
 
     void tell(int kind, int a, int b) {
         if (news.size() < 6) {
@@ -451,35 +458,38 @@ final class MysteryBot {
                 suspicion[q.pointAt] += q.alive ? 22 : 45;
             }
         }
-        // свежее тело: кто стоит рядом — подозрителен
+        // тела: свежее — подозрительны те, кто рядом; любое найденное — рассказать в чате
         for (int j = 0; j < MysteryGame.MAX; j++) {
             MysteryGame.Player body = g.players[j];
-            if (!body.here || body.alive || body.spirit || body.knockT > 1.5F) {
+            if (!body.here || body.alive || j == me) {
                 continue;
             }
-            boolean bodySeen = body.dl == p.b.lvl && Math.hypot(body.dx - p.b.x, body.dz - p.b.z) < 9
-                    && g.clear(p.b.x, p.eyeY(), p.b.z, body.dx, body.dy + 0.3F, body.dz);
-            if (!bodySeen) {
+            boolean fresh = !body.spirit && body.knockT < 1.5F;
+            if (fresh) {
+                for (int k = 0; k < MysteryGame.MAX; k++) {
+                    if (visible[k] && k != j && Math.hypot(g.players[k].b.x - body.dx, g.players[k].b.z - body.dz) < 3.5F) {
+                        suspicion[k] += 4;
+                    }
+                }
+            }
+            if (reported[j] || body.dl != p.b.lvl || Math.hypot(body.dx - p.b.x, body.dz - p.b.z) > 9
+                    || !g.clear(p.b.x, p.eyeY(), p.b.z, body.dx, body.dy + 0.3F, body.dz)) {
                 continue;
             }
+            reported[j] = true;
             seenOut[j] = true;
             int nearest = -1;
             float nd = 3.5F;
             for (int k = 0; k < MysteryGame.MAX; k++) {
                 float dk = (float) Math.hypot(g.players[k].b.x - body.dx, g.players[k].b.z - body.dz);
-                if (visible[k] && k != j && dk < 3.5F) {
-                    suspicion[k] += 4;
-                    if (dk < nd) {
-                        nd = dk;
-                        nearest = k;
-                    }
+                if (visible[k] && k != j && dk < nd) {
+                    nd = dk;
+                    nearest = k;
                 }
             }
-            if (lastBody != j) {
-                lastBody = j;
-                lastBodyNear = nearest;
-                tell(N_FOUND_BODY, nearest, j);
-            }
+            lastBody = j;
+            lastBodyNear = nearest;
+            tell(N_FOUND_BODY, nearest, j);
         }
         for (int j = 0; j < MysteryGame.MAX; j++) {
             suspicion[j] = Math.max(0, suspicion[j] - 0.6F);
@@ -518,7 +528,7 @@ final class MysteryBot {
                 continue;
             }
             heardFx = Math.max(heardFx, f.id);
-            if (f.who == me) {
+            if (f.who == me && f.type != MysteryGame.X_PURR && f.type != MysteryGame.X_EAT) {
                 continue;
             }
             float d = (float) Math.hypot(f.x - p.b.x, f.z - p.b.z);
@@ -535,6 +545,22 @@ final class MysteryBot {
                 if (p.role != MysteryGame.KILLER && rnd.nextFloat() < go && !visible[f.who] && sameFloor) {
                     goLook(g, fl, f.x, f.z, true);
                 }
+            } else if (f.type == MysteryGame.X_SNEEZE && f.who >= 0 && d < 10 && sameFloor && p.role != MysteryGame.KILLER) {
+                // чих: злодей весь в перьях — подозрительно!
+                if (visible[f.who]) {
+                    suspicion[f.who] += 30 + level * 5;
+                    tell(N_SNEEZE_SAW, f.who, -1);
+                } else {
+                    tell(N_SNEEZE_HEARD, -1, g.map.roomAt(fl, f.x, f.z));
+                    lookYaw = (float) Math.atan2(f.x - p.b.x, f.z - p.b.z);
+                    if (p.armed() && rnd.nextFloat() < 0.6F) {
+                        goLook(g, fl, f.x, f.z, true);
+                    }
+                }
+            } else if (f.type == MysteryGame.X_PURR && f.who == me) {
+                tell(N_CATNIP, -1, -1);
+            } else if (f.type == MysteryGame.X_EAT && f.who == me && rnd.nextFloat() < 0.5F) {
+                tell(N_FISH, -1, -1);
             } else if ((f.type == MysteryGame.X_SQUEAK || f.type == MysteryGame.X_BOX) && d < 9 && sameFloor) {
                 // писк уточки: кто-то крадётся рядом
                 if (mode == M_IDLE || mode == M_ROAM || mode == M_COIN) {
@@ -801,7 +827,43 @@ final class MysteryBot {
     private final int[] roomVisits = new int[64];
     private static int[] hideCells;
 
+    /** Кошачьи слабости: катящийся клубок и рыбка на полу — не устоять (паникёр и злодей держатся). */
+    private boolean distract(MysteryGame g, MysteryGame.Player p) {
+        if (persona == P_PANIC || p.role == MysteryGame.KILLER || g.phase != MysteryGame.PLAY) {
+            return false;
+        }
+        MysteryGame.Item best = null;
+        float bd = 8;
+        for (MysteryGame.Item it : g.items) {
+            boolean yarnRolling = it.type == MysteryGame.I_YARN && Math.abs(it.vx) + Math.abs(it.vz) > 0.4F;
+            boolean fishOnFloor = it.type == MysteryGame.I_FISH && it.state == MysteryGame.S_FLOOR;
+            if (!yarnRolling && !fishOnFloor || it.lvl != p.b.lvl) {
+                continue;
+            }
+            float d = (float) Math.hypot(it.x - p.b.x, it.z - p.b.z);
+            if (d < bd && (d < 2.5F || g.clear(p.b.x, p.eyeY(), p.b.z, it.x, it.y + 0.15F, it.z))) {
+                bd = d;
+                best = it;
+            }
+        }
+        if (best == null || rnd.nextFloat() > (persona == P_JOKER || persona == P_KIND ? 0.9F : 0.55F)) {
+            return false;
+        }
+        int goal = MysteryMap.idx(best.lvl, (int) Math.floor(best.x), (int) Math.floor(best.z));
+        if (!g.map.walkable(best.lvl, MysteryMap.xOf(goal), MysteryMap.zOf(goal))) {
+            return false;
+        }
+        mode = M_ROAM;
+        activity = A_NONE;
+        idleT = 0;
+        go(g, p, c -> c == goal, goal);
+        return path != null;
+    }
+
     private void coinsOrRoam(MysteryGame g, MysteryGame.Player p) {
+        if (distract(g, p)) {
+            return;
+        }
         if (idleT > 0) {
             mode = M_IDLE;
             path = null;
@@ -1100,12 +1162,7 @@ final class MysteryBot {
 
     private void killer(MysteryGame g, MysteryGame.Player p) {
         // подушку — забрать
-        if (!p.pillow && p.pState == 2) {
-            mode = M_PILLOW;
-            int goal = MysteryMap.idx(p.pLvl, (int) Math.floor(p.ppx), (int) Math.floor(p.ppz));
-            go(g, p, c -> c == goal, goal);
-            return;
-        }
+
         // переодеться в выбитого (умные злодеи — почти всегда, если никто не смотрит)
         if (level >= NORMAL && p.disguise < 0 && g.bodyNear(p) >= 0 && seenBy(g, me) == 0 && rnd.nextFloat() < 0.7F) {
             p.wantAct = true;

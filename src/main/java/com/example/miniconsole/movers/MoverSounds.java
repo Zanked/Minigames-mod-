@@ -26,7 +26,7 @@ public final class MoverSounds {
 
     public static final String[] MYSTERY_IDS = {"click", "fanfare", "fail", "coin", "item", "round", "music_menu", "music_play", "swing", "knock",
             "squirt", "splash", "throw", "secret", "thunder", "slip", "gun", "hunt", "pop", "poof", "meow1", "meow2", "meow3", "meow4", "meow_angry",
-            "hiss", "squeak", "peel", "box", "chat", "disguise"};
+            "hiss", "squeak", "peel", "box", "chat", "disguise", "sneeze", "purr", "eat"};
 
     public static final Map<String, DeferredHolder<SoundEvent, SoundEvent>> RUNNER = make("runner", RUNNER_IDS);
     public static final Map<String, DeferredHolder<SoundEvent, SoundEvent>> MYSTERY = make("mystery", MYSTERY_IDS);

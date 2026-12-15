@@ -48,6 +48,9 @@ public final class MysteryProgress {
     public java.util.List<Integer> styles = new java.util.ArrayList<>();
     /** Цвет перьев моей подушки. */
     public int style;
+    /** Победная фраза-«коронка» и открытые фразы (0 и 1 есть у всех). */
+    public int phrase;
+    public java.util.List<Integer> phrases = new java.util.ArrayList<>();
     public int sentKiller;
     public int sentSoaks;
 
@@ -71,6 +74,12 @@ public final class MysteryProgress {
         p.sens = Float.isNaN(p.sens) ? 1.0F : Math.max(0.3F, Math.min(2.5F, p.sens));
         if (p.hats == null) {
             p.hats = new java.util.ArrayList<>();
+        }
+        if (p.phrases == null) {
+            p.phrases = new java.util.ArrayList<>();
+        }
+        if (p.phrase > 1 && !p.phrases.contains(p.phrase)) {
+            p.phrase = 0;
         }
         if (p.styles == null) {
             p.styles = new java.util.ArrayList<>();

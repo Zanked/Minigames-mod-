@@ -135,6 +135,8 @@ final class MysteryMap {
     final boolean[] door = new boolean[LV * W * D];
     final boolean[] hide = new boolean[LV * W * D];
     final boolean[] puddle = new boolean[LV * W * D];
+    /** Запертые двери на улицу (стена с нарисованной дверью): из дома не выйти. */
+    final boolean[] locked = new boolean[LV * W * D];
     final boolean[] outdoor = new boolean[LV * W * D];
     /** Тайный ход: клетка-выход (индекс) или -1. */
     final int[] secret = new int[LV * W * D];
@@ -334,9 +336,10 @@ final class MysteryMap {
         styleRect(L, 5, 14, 16, 26, S_LIVING, "Гостиная");
         styleRect(L, 18, 14, 28, 26, S_HALL, "Холл");
         styleRect(L, 30, 16, 42, 26, S_GREEN, "Оранжерея");
-        doorAt(L, 23, 27);
-        doorAt(L, 24, 27);
-        doorAt(L, 4, 8);
+        // на улицу не выйти: входная дверь и чёрный ход на кухне заперты (гроза!)
+        locked[idx(L, 23, 27)] = true;
+        locked[idx(L, 24, 27)] = true;
+        locked[idx(L, 4, 8)] = true;
         doorAt(L, 14, 8);
         doorAt(L, 14, 9);
         doorAt(L, 9, 13);
@@ -635,13 +638,11 @@ final class MysteryMap {
         List<Integer> l = new ArrayList<>();
         for (int c = 0; c < kind.length; c++) {
             byte k = kind[c];
+            if (outdoor[c]) {
+                hide[c] = false;   // во двор не попасть: ни монеток, ни укрытий там нет
+                continue;
+            }
             if ((k == FLOOR || k == GRASS) && !door[c] && furn[c] == F_NONE && !puddle[c]) {
-                int x = xOf(c);
-                int z = zOf(c);
-                // двор: только поближе к дому, не у самого забора
-                if (outdoor[c] && (x < 2 || z < 2 || x > W - 3 || z > D - 3)) {
-                    continue;
-                }
                 l.add(c);
             }
         }

@@ -755,5 +755,26 @@
         "name": "miniconsole:mystery/disguise"
       }
     ]
+  },
+  "mystery.sneeze": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/sneeze"
+      }
+    ]
+  },
+  "mystery.purr": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/purr"
+      }
+    ]
+  },
+  "mystery.eat": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/eat"
+      }
+    ]
   }
 }
