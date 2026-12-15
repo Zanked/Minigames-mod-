@@ -11,5 +11,6 @@ public class MiniConsole {
     public MiniConsole(IEventBus modBus) {
         ModBlocks.register(modBus);
         com.example.miniconsole.diner.DinerSounds.register(modBus);
+        com.example.miniconsole.diner.net.DinerNetwork.register(modBus);
     }
 }

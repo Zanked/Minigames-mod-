@@ -4,6 +4,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.example.miniconsole.MiniConsole;
+import com.example.miniconsole.diner.net.PartyClient;
+import com.example.miniconsole.diner.net.PartyLink;
+import com.example.miniconsole.diner.net.PartyMsg;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -20,7 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * BUNNY'S DINER — ночная хоррор-смена в забегаловке, на весь экран (запускается с ретро-телевизора). Движок (рендер «как на PS1», мир и логика) лежит в client/bunny и не знает про
+ * BUNNY'S DINER — ночная хоррор-смена в забегаловке на весь экран (запускается с ретро-телевизора). Движок (рендер «как на PS1», мир и логика) лежит в client/bunny и не знает про
  * Minecraft; здесь только связка: кадр уходит в одну динамическую текстуру, мышь и WASD опрашиваются напрямую, звук идёт
  * через DinerSounds.BUNNY, а весь текст интерфейса рисуется шрифтом Minecraft (кириллица и латиница без «квадратиков»).
  * <p>
@@ -87,6 +90,7 @@ final class DinerGame {
     private static BunnyProgress P;
     private final DinerOs os;
     private BunnyEngine eng;
+    private BunnyParty party;
     private int roomNight = 1;
     private int ui = U_TITLE;
     private int uiBack = U_PLAY;    // куда вернуться из записки
@@ -171,12 +175,17 @@ final class DinerGame {
                     playLoop(channel, id, vol);
                 }
             });
+            party = new BunnyParty(eng, PartyLink.client(PartyMsg.G_DINER));
         }
+        party.leave();
         eng.title();
         setUi(U_TITLE);
     }
 
     void closed() {
+        if (party != null) {
+            party.leave();
+        }
         BunnyMouse.release();
         stopAll();
         if (P != null) {
@@ -246,6 +255,8 @@ final class DinerGame {
             case U_ENDING -> renderEnding();
             case U_CONFIRM -> renderConfirm();
             case U_SETTINGS -> renderSettings();
+            case U_LOBBY -> renderLobby();
+            case U_ROOM -> renderRoom();
             default -> {
             }
         }
@@ -256,19 +267,48 @@ final class DinerGame {
 
     /** Ввод и шаг игры по текущему экрану. */
     private void step(float dt) {
-        if (ui == U_TITLE || ui == U_CONFIRM || (ui == U_SETTINGS && settingsBack == U_TITLE)) {
+        // комната живёт на всех экранах: сердцебиение, старт смены, уход хозяина
+        int ev = party.tick(dt, ui == U_LOBBY);
+        if (ev == BunnyParty.STARTED) {
+            stopAll();
+            lastPhase = -1;
+            BunnyMouse.release();
+            setUi(U_CARD);
+            sfx("night_start", 1.0F, 0.9F);
+        } else if (ev == BunnyParty.ROOM) {
+            stopAll();
+            setUi(U_ROOM);
+        } else if (ev == BunnyParty.LOST) {
+            stopAll();
+            setUi(U_LOBBY);
+        }
+        if (ui == U_LOBBY && party.net.inRoom() && !party.net.started) {
+            setUi(U_ROOM);
+        } else if (ui == U_ROOM && !party.net.inRoom()) {
+            setUi(U_LOBBY);
+        }
+        if (ui == U_TITLE || ui == U_CONFIRM || ui == U_LOBBY || ui == U_ROOM || (ui == U_SETTINGS && settingsBack == U_TITLE)) {
             eng.update(dt, 0, 0, false, 0, 0, false, false);
             playLoop(0, "amb_diner", 0.4F);
             return;
         }
         if (ui == U_CARD) {
+            party.send(dt, false, false);
             if (Util.getMillis() - uiAt > 3800L) {
                 beginPlay();
             }
             return;
         }
         if (ui != U_PLAY) {
-            return;   // пауза, записка, итоги: мир стоит
+            // пауза, записка, итоги: в одиночной игре мир стоит, в совместной смена идёт дальше
+            if (party.online()) {
+                eng.update(dt, 0, 0, false, 0, 0, false, false);
+                party.send(dt, false, false);
+                if (ui != U_RESULT && ui != U_FAIL && ui != U_ENDING) {
+                    watchPhase();
+                }
+            }
+            return;
         }
         long win = Minecraft.getInstance().getWindow().getWindow();
         float mxIn = 0.0F;
@@ -306,6 +346,7 @@ final class DinerGame {
         boolean use = useQueued;
         useQueued = false;
         eng.update(dt, mxIn, mzIn, run, lookX, lookY, use, useHeld);
+        party.send(dt, use, useHeld);
         int n = eng.takeOpenNote();
         if (n >= 0) {
             noteOpen = n;
@@ -466,14 +507,16 @@ final class DinerGame {
         String sub = Tr.t("Ночная смена в забегаловке. Что-то здесь не так.");
         int subY = ry + logoBottom + 4;
         outCenter(sub, cx, subY, rw - 12, TXT_D);
-        int w = menuW(cont == null ? "" : cont, Tr.t("Новая игра"), Tr.t("Настройки"), Tr.t("Выйти"));
-        int count = cont != null ? 4 : 3;
+        String together = Tr.t("Смена вместе (до 3)");
+        int w = menuW(cont == null ? "" : cont, Tr.t("Новая игра"), together, Tr.t("Настройки"), Tr.t("Выйти"));
+        int count = cont != null ? 5 : 4;
         int y = Math.max(subY + 16, ry + rh - count * 19 - 14);
         g.fill(rx, y - 6, rx + rw, ry + rh, 0x66000000);
         if (cont != null) {
             y = button(B_CONTINUE, cont, cx, y, w);
         }
         y = button(B_NEW, Tr.t("Новая игра"), cx, y, w);
+        y = button(B_COOP, together, cx, y, w);
         y = button(B_SETTINGS, Tr.t("Настройки"), cx, y, w);
         button(B_EXIT, Tr.t("Выйти"), cx, y, w);
         if (!P.notes.isEmpty()) {
@@ -683,10 +726,10 @@ final class DinerGame {
         g.fill(rx, ry, rx + rw, ry + rh, 0x99000000);
         int cx = rx + rw / 2;
         String notes = Tr.t("Записки: ") + P.notes.size() + "/" + BunnyEngine.notes();
-        String leave = Tr.t("Выйти в меню");
+        String leave = party.online() ? Tr.t("Выйти из смены") : Tr.t("Выйти в меню");
         int w = menuW(Tr.t("Продолжить"), notes, Tr.t("Настройки"), leave);
         int y = ry + Math.max(6, (rh - 4 * 19 - 14) / 2);
-        outCenter(Tr.t("Пауза"), cx, y, rw - 12, ACC);
+        outCenter(party.online() ? Tr.t("Смена идёт дальше!") : Tr.t("Пауза"), cx, y, rw - 12, ACC);
         y += 14;
         y = button(B_RESUME, Tr.t("Продолжить"), cx, y, w);
         y = button(B_NOTES, notes, cx, y, w);
@@ -754,6 +797,10 @@ final class DinerGame {
             y += 11;
         }
         y += 6;
+        if (party.online()) {
+            coopButtons(cx, y);
+            return;
+        }
         int w = menuW(Tr.t("Следующая ночь"), Tr.t("В меню"));
         y = button(B_NEXT, Tr.t("Следующая ночь"), cx, y, w);
         button(B_MENU, Tr.t("В меню"), cx, y, w);
@@ -771,6 +818,10 @@ final class DinerGame {
             y += 11;
         }
         y += 8;
+        if (party.online()) {
+            coopButtons(cx, y);
+            return;
+        }
         int w = menuW(Tr.t("Повторить ночь"), Tr.t("В меню"));
         y = button(B_RETRY, Tr.t("Повторить ночь"), cx, y, w);
         button(B_MENU, Tr.t("В меню"), cx, y, w);
@@ -787,18 +838,87 @@ final class DinerGame {
         l.add("");
         l.add(Tr.t("BUNNY'S DINER · спасибо за смену!"));
         l.add(Tr.t("Записки: ") + P.notes.size() + "/" + BunnyEngine.notes() + Tr.t(" · Денег за все ночи: $") + P.money);
-        int vis = Math.max(1, (ry + rh - (26) - y) / 10);
+        int vis = Math.max(1, (ry + rh - (party.online() ? 45 : 26) - y) / 10);
         scrollMax = Math.max(0, l.size() - vis);
         scroll = Math.max(0, Math.min(scroll, scrollMax));
         for (int i = 0; i < vis && i + scroll < l.size(); i++) {
             os.txfCenter(g, l.get(i + scroll), cx, y + i * 10, tw, i + scroll >= l.size() - 2 ? ACC : TXT);
         }
+        if (party.online()) {
+            coopButtons(cx, ry + rh - 39);
+            return;
+        }
         button(B_MENU, Tr.t("В меню"), cx, ry + rh - 20, menuW(Tr.t("В меню")));
     }
 
+    private void coopButtons(int cx, int y) {
+        boolean host = party.net.host();
+        String again = host ? Tr.t("В комнату") : Tr.t("Ждём хозяина");
+        int w = menuW(again, Tr.t("В меню"));
+        y = button(host ? B_REOPEN : -1, again, cx, y, w);
+        button(B_MENU, Tr.t("В меню"), cx, y, w);
+    }
 
     // ------------------------------------------------------------------ комнаты
+    private void renderLobby() {
+        g.fill(rx, ry, rx + rw, ry + rh, 0xAA000000);
+        int cx = rx + rw / 2;
+        int y = ry + 8;
+        outCenter(Tr.t("Смена вместе"), cx, y, rw - 12, ACC);
+        y += 14;
+        PartyClient net = party.net;
+        int w = Math.min(rw - 16, 240);
+        int max = Math.max(1, (rh - 86) / 19);
+        int shown = 0;
+        for (int i = 0; i < net.rooms.size() && shown < max; i++) {
+            PartyClient.Listing l = net.rooms.get(i);
+            boolean open = !l.started() && l.count() < l.max();
+            int night = 1 + Math.max(0, Math.min(4, l.settings().length > 0 ? l.settings()[0] : 0));
+            String label = l.host() + " · " + Tr.t("ночь ") + night + " · " + (l.started() ? Tr.t("идёт") : l.count() + "/" + l.max());
+            y = button(open ? B_ROOM0 + i : -1, label, cx, y, w);
+            shown++;
+        }
+        if (net.rooms.isEmpty()) {
+            for (String s : os.wrapLines(Tr.t("Пока никого. Создай комнату и позови друзей: им нужно открыть эту же игру в Мяу Steam."),
+                    Math.min(rw - 24, 280))) {
+                outCenter(s, cx, y + 4, rw - 12, TXT_D);
+                y += 10;
+            }
+        }
+        String note = BunnyParty.reason(net.notice);
+        int by = ry + rh - 44;
+        if (!note.isEmpty()) {
+            outCenter(note, cx, by - 12, rw - 12, BAD);
+        }
+        by = button(B_CREATE, Tr.t("Создать комнату"), cx, by, w);
+        button(B_LOBBYBACK, Tr.t("Назад"), cx, by, w);
+    }
 
+    private void renderRoom() {
+        g.fill(rx, ry, rx + rw, ry + rh, 0xAA000000);
+        int cx = rx + rw / 2;
+        PartyClient net = party.net;
+        boolean host = net.host();
+        int y = ry + Math.max(6, (rh - 130) / 2);
+        outCenter(host ? Tr.t("Твоя комната") : Tr.t("Комната игрока ") + net.name(0), cx, y, rw - 12, ACC);
+        y += 16;
+        for (int i = 0; i < PartyMsg.maxPlayers(PartyMsg.G_DINER); i++) {
+            boolean in = net.present(i);
+            outCenter((i + 1) + ". " + (in ? net.name(i) : Tr.t("свободно")), cx, y, rw - 16, in ? (i == net.slot ? GOOD : TXT) : TXT_D);
+            y += 11;
+        }
+        y += 6;
+        int w = Math.min(rw - 16, 200);
+        int night = host ? roomNight : 1 + Math.max(0, Math.min(4, net.settings.length > 0 ? net.settings[0] : 0));
+        y = button(host ? B_ROOMNIGHT : -1, Tr.t("Ночь: ") + night, cx, y, w);
+        if (host) {
+            boolean ready = net.count() >= 2;
+            y = button(ready ? B_START : -1, ready ? Tr.t("Начать смену") : Tr.t("Ждём друзей..."), cx, y, w);
+        } else {
+            y = button(-1, Tr.t("Хозяин скоро начнёт"), cx, y, w);
+        }
+        button(B_LEAVE, Tr.t("Выйти из комнаты"), cx, y, w);
+    }
 
     // ------------------------------------------------------------------ ввод
     boolean click(double mxx, double myy) {
@@ -878,7 +998,11 @@ final class DinerGame {
                 case U_NOTES -> setUi(U_PAUSE);
                 case U_SETTINGS -> setUi(settingsBack);
                 case U_CONFIRM -> setUi(U_TITLE);
-                case U_RESULT, U_FAIL, U_ENDING -> toTitle();
+                case U_RESULT, U_FAIL, U_ENDING, U_LOBBY -> toTitle();
+                case U_ROOM -> {
+                    party.net.leave();
+                    setUi(U_LOBBY);
+                }
                 default -> {
                 }
             }
@@ -955,10 +1079,27 @@ final class DinerGame {
                 setUi(U_SETTINGS);
             }
             case B_MENU, B_LOBBYBACK -> toTitle();
+            case B_COOP -> setUi(U_LOBBY);
+            case B_CREATE -> {
+                roomNight = Math.max(1, Math.min(BunnyProgress.NIGHTS, P.night));
+                party.net.create(new byte[]{(byte) (roomNight - 1)});
+            }
+            case B_LEAVE -> {
+                party.net.leave();
+                setUi(U_LOBBY);
+            }
+            case B_START -> party.net.start();
+            case B_REOPEN -> party.net.reopen();
+            case B_ROOMNIGHT -> {
+                roomNight = roomNight % BunnyProgress.NIGHTS + 1;
+                party.net.setSettings(new byte[]{(byte) (roomNight - 1)});
+            }
             case B_NEXT -> startCard(Math.min(BunnyProgress.NIGHTS, eng.night() + 1));
             case B_RETRY -> startCard(eng.night());
             default -> {
-                if (id >= B_NOTE0 && id < B_NOTE0 + BunnyEngine.notes()) {
+                if (id >= B_ROOM0 && id - B_ROOM0 < party.net.rooms.size()) {
+                    party.net.join(party.net.rooms.get(id - B_ROOM0).id());
+                } else if (id >= B_NOTE0 && id < B_NOTE0 + BunnyEngine.notes()) {
                     noteOpen = id - B_NOTE0;
                     uiBack = U_NOTES;
                     setUi(U_NOTE);
@@ -984,6 +1125,7 @@ final class DinerGame {
     }
 
     private void toTitle() {
+        party.leave();
         stopAll();
         P.save();
         eng.title();
@@ -1072,7 +1214,7 @@ final class DinerGame {
 
         @Override
         public void tick() {
-            boolean paused = ui != U_PLAY && ui != U_TITLE;
+            boolean paused = ui != U_PLAY && ui != U_TITLE && ui != U_LOBBY && ui != U_ROOM && !(party != null && party.online());
             float t = Util.getMillis() - lastFrameWall > 500L || paused ? 0.0F : target;
             volume += (t - volume) * 0.15F;
             if (t == 0.0F && volume < 0.01F) {
