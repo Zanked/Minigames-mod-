@@ -25,8 +25,10 @@ public final class MysteryProgress {
     /** Чувствительность мыши, 0.3..2.5. */
     public float sens = 1.0F;
     public boolean helpSeen;
-    /** Режим ночи: 0..4 — как в {@link MysteryGame#MODE_NAMES}, 5 — случайный. */
+    /** Режим ночи: 0..7 — как в {@link MysteryGame#MODE_NAMES}, 8 — случайный. */
     public int mode;
+    /** Версия списка режимов в сохранении (1 — добавлены весёлые режимы). */
+    public int modesVer;
     /** Карта: 0 — особняк, 1 — остров с маяком, 2 — случайная. */
     public int map;
 
@@ -95,6 +97,13 @@ public final class MysteryProgress {
             p.style = 0;
         }
         p.level = Math.max(0, Math.min(3, p.level));
+        if (p.modesVer < 1) {
+            // раньше «случайный» стоял пятым — теперь на его месте подушечная битва
+            if (p.mode == 5) {
+                p.mode = MysteryGame.MODES;
+            }
+            p.modesVer = 1;
+        }
         p.mode = Math.max(0, Math.min(MysteryGame.MODES, p.mode));
         p.map = Math.max(0, Math.min(MysteryView.MAPS_COUNT, p.map));
         return p;

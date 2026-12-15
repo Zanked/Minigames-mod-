@@ -118,7 +118,32 @@ final class MysteryTalk {
         if (phase == MysteryGame.ROLES || phase == MysteryGame.PLAY && lastPhase == MysteryGame.END) {
             pending.clear();
             accusations.clear();
-            chorus(START, 1 + rnd.nextInt(2), 1.2F);
+            chorus(g.mode == MysteryGame.M_FIGHT ? FIGHT_START : g.mode == MysteryGame.M_HIDE ? HIDE_START
+                    : g.mode == MysteryGame.M_HOT ? HOT_START : START, 1 + rnd.nextInt(2), 1.2F);
+            if (g.mode == MysteryGame.M_HIDE) {
+                // ищущий считает вслух
+                for (int i = 0; i < MysteryGame.MAX; i++) {
+                    if (bot(i) != null && g.players[i].role == MysteryGame.KILLER && rnd.nextFloat() < 0.7F) {
+                        queue(i, fill(pick(SEEK_COUNT), -1, -1, -1, bots[i]), 2.0F, false);
+                    }
+                }
+            }
+        } else if (phase == MysteryGame.END && g.party()) {
+            pending.clear();
+            for (int i = 0; i < MysteryGame.MAX; i++) {
+                MysteryBot b = bot(i);
+                if (b == null || rnd.nextFloat() > 0.6F) {
+                    continue;
+                }
+                MysteryGame.Player p = g.players[i];
+                String[][] pool;
+                if (g.mode == MysteryGame.M_HIDE) {
+                    pool = g.won(i) ? (p.role == MysteryGame.KILLER ? HIDE_SEEK_WIN : HIDE_HIDE_WIN) : END_LOSE;
+                } else {
+                    pool = g.won(i) ? (g.champ == i ? CHAMP : END_WIN) : PARTY_LOSE;
+                }
+                queue(i, fill(pick(pool), g.champ, -1, -1, b), 1.0F + rnd.nextFloat() * 3, false);
+            }
         } else if (phase == MysteryGame.END) {
             pending.clear();
             int k = -1;
@@ -144,6 +169,10 @@ final class MysteryTalk {
 
     private void onFeed(MysteryGame.Feed f) {
         if (g.phase != MysteryGame.PLAY) {
+            return;
+        }
+        if (g.party()) {
+            partyFeed(f);
             return;
         }
         switch (f.type) {
@@ -212,6 +241,9 @@ final class MysteryTalk {
         if (g.phase != MysteryGame.PLAY || !g.players[i].alive) {
             return;
         }
+        if (g.party() && n[0] != MysteryBot.N_CATNIP && n[0] != MysteryBot.N_FISH && n[0] != MysteryBot.N_SLIPPED) {
+            return;   // в весёлых режимах некого разоблачать
+        }
         MysteryGame.Player p = g.players[i];
         switch (n[0]) {
             case MysteryBot.N_SAW_KNOCK -> {
@@ -264,6 +296,10 @@ final class MysteryTalk {
 
     /** Время от времени кто-нибудь просто болтает (где он, что делает, как ему страшно). */
     private void idleChat() {
+        if (g.party()) {
+            partyIdle();
+            return;
+        }
         int s = someone(i -> g.players[i].alive && cd[i] < 0 && bots[i].persona != MysteryBot.P_QUIET, false);
         if (s < 0) {
             // выбывшие болтают между собой
@@ -295,6 +331,78 @@ final class MysteryTalk {
             };
             queue(s, fill(pick(pool), -1, -1, room, b), 0.5F, false);
         }
+    }
+
+    // ------------------------------------------------------------------ весёлые режимы
+    private void partyFeed(MysteryGame.Feed f) {
+        switch (f.type) {
+            case MysteryGame.F_KNOCK -> {
+                MysteryBot vb = bot(f.a);
+                if (vb != null && rnd.nextFloat() < 0.7F) {
+                    queue(f.a, fill(pick(FIGHT_OUT), g.players[f.a].knockedBy, -1, -1, vb), 1.2F + rnd.nextFloat() * 2, true);
+                }
+                if (rnd.nextFloat() < 0.5F) {
+                    chorus(FIGHT_KNOCK, 1, 1.0F, f.a, -1);
+                }
+            }
+            case MysteryGame.F_FOUND -> {
+                MysteryBot vb = bot(f.a);
+                if (vb != null && rnd.nextFloat() < 0.75F) {
+                    queue(f.a, fill(pick(I_WAS_FOUND), f.b, -1, -1, vb), 1.0F + rnd.nextFloat() * 1.5F, false);
+                }
+                MysteryBot sb = bot(f.b);
+                if (sb != null && rnd.nextFloat() < 0.5F) {
+                    queue(f.b, fill(pick(GOTCHA), f.a, -1, -1, sb), 0.6F + rnd.nextFloat(), false);
+                }
+            }
+            case MysteryGame.F_BOOM -> {
+                MysteryBot vb = bot(f.a);
+                if (vb != null && rnd.nextFloat() < 0.8F) {
+                    queue(f.a, fill(pick(BOOM_ME), f.b, -1, -1, vb), 1.0F + rnd.nextFloat() * 1.5F, true);
+                }
+                chorus(BOOM_SEEN, 1 + (rnd.nextFloat() < 0.3F ? 1 : 0), 0.8F, f.a, -1);
+            }
+            case MysteryGame.F_HOT -> {
+                MysteryBot hb = bot(f.a);
+                if (hb != null && rnd.nextFloat() < 0.6F) {
+                    queue(f.a, fill(pick(HOT_MINE), -1, -1, -1, hb), 0.5F, false);
+                } else if (rnd.nextFloat() < 0.5F) {
+                    chorus(HOT_RUN, 1, 0.6F, f.a, -1);
+                }
+            }
+            case MysteryGame.F_TAUNT -> {
+                if (rnd.nextFloat() < 0.35F) {
+                    int s = someone(i -> g.players[i].alive && cd[i] < 0 && g.players[i].role != MysteryGame.KILLER, false);
+                    if (s >= 0) {
+                        queue(s, fill(pick(TAUNT), -1, -1, -1, bots[s]), 0.6F, false);
+                    }
+                }
+            }
+            case MysteryGame.F_PEEL -> chorus(LAUGH_AT, 1, 1.0F, f.a, -1);
+            default -> {
+            }
+        }
+    }
+
+    private void partyIdle() {
+        int s = someone(i -> g.players[i].alive && cd[i] < 0 && bots[i].persona != MysteryBot.P_QUIET, false);
+        if (s < 0) {
+            int d = someone(i -> !g.players[i].alive && cd[i] < 0, false);
+            if (d >= 0) {
+                queue(d, fill(pick(GHOST_IDLE), -1, -1, -1, bots[d]), 0.5F, true);
+            }
+            return;
+        }
+        MysteryGame.Player p = g.players[s];
+        String[][] pool = switch (g.mode) {
+            case MysteryGame.M_FIGHT -> p.lives <= 1 ? FIGHT_LOW : FIGHT_IDLE;
+            case MysteryGame.M_HIDE -> p.role == MysteryGame.KILLER ? SEEK_IDLE : p.prop > 0 ? PROP_IDLE : HIDE_IDLE;
+            default -> g.hot == s ? HOT_MINE : HOT_IDLE;
+        };
+        if (g.mode == MysteryGame.M_HIDE && g.counting()) {
+            return;
+        }
+        queue(s, fill(pick(pool), g.hot, -1, -1, bots[s]), 0.5F, false);
     }
 
     // ------------------------------------------------------------------ понимание чата
@@ -1161,6 +1269,40 @@ final class MysteryTalk {
     static final String[][] GHOST_IDLE = {{"смотреть со стороны даже интереснее", "spectating is kinda fun"}, {"бууу", "boooo"},
             {"я летаю)", "i can fly :)"}, {"они не догадаются", "they'll never guess"}};
     static final String[][] GHOST_KNOW = {{"злодей - {A}", "the killer is {A}"}, {"это {A}, жаль живые не слышат", "it's {A}, too bad the living can't hear us"}};
+    static final String[][] FIGHT_START = {{"подушечная битва!!", "pillow fight!!"}, {"всех вынесу", "i'll take you all down"}, {"ну держитесь", "get ready"},
+            {"мяу, в атаку!", "meow, charge!"}, {"кто первый получит подушкой?", "who wants a pillow first?"}};
+    static final String[][] HIDE_START = {{"чур я в шкафу", "dibs on the closet"}, {"я знаю отличное место", "i know a great spot"}, {"не подглядывай!", "no peeking!"},
+            {"бегу прятаться", "running to hide"}, {"меня никогда не найдут", "they'll never find me"}};
+    static final String[][] SEEK_COUNT = {{"раз, два, три, четыре, пять...", "one, two, three, four, five..."}, {"считаю до двадцати", "counting to twenty"},
+            {"кто не спрятался, я не виноват", "ready or not, here i come"}};
+    static final String[][] HOT_START = {{"горячо горячо горячо", "hot hot hot"}, {"только не мне", "not me please"}, {"кто первый взорвется?", "who explodes first?"},
+            {"не подходите ко мне", "stay away from me"}};
+    static final String[][] FIGHT_KNOCK = {{"{A} всё!", "{A} is out!"}, {"минус {A}", "bye {A}"}, {"{A} улетел лол", "{A} went flying lol"}, {"ПЕРЬЯ", "FEATHERS"}};
+    static final String[][] FIGHT_OUT = {{"меня выбил {A}...", "{A} got me..."}, {"эх, все сердечки кончились", "out of hearts"}, {"я вернусь", "i'll be back"}};
+    static final String[][] FIGHT_IDLE = {{"бей его!", "get him!"}, {"кто кинул в меня подушку??", "who threw that pillow??"}, {"рыбка лечит, кстати", "fish heals btw"},
+            {"АААА", "AAAA"}, {"иди сюда", "come here"}, {"я непобедимый", "i'm unbeatable"}};
+    static final String[][] FIGHT_LOW = {{"одно сердечко помогите", "one heart left help"}, {"мне нужна рыбка", "i need a fish"}, {"не бейте меня(", "don't hit me :("}};
+    static final String[][] I_WAS_FOUND = {{"нашли(", "found me :("}, {"как ты меня нашел??", "how did you find me??"}, {"ну вот...", "aw man..."},
+            {"теперь я ищу!", "now i'm seeking!"}, {"я же был ВАЗОЙ", "i was a VASE"}};
+    static final String[][] GOTCHA = {{"попался!", "gotcha!"}, {"нашел {Aa}", "found {A}"}, {"ха, {A}", "haha, {A}"}, {"тук-тук", "knock knock"}};
+    static final String[][] TAUNT = {{"мяу)", "meow :)"}, {"не найдешь", "you won't find me"}, {"я тут... или нет", "i'm here... or not"}, {"ну где же я?", "where am i?"}};
+    static final String[][] HIDE_IDLE = {{"тсс", "shh"}, {"я точно не в шкафу", "i'm definitely not in the closet"}, {"не найдешь", "you won't find me"},
+            {"тут уютно", "it's cozy here"}};
+    static final String[][] PROP_IDLE = {{"я ваза", "i'm a vase"}, {"я просто бочка", "i'm just a barrel"}, {"мебель не разговаривает", "furniture doesn't talk"},
+            {"я цветочек", "i'm a flower"}};
+    static final String[][] SEEK_IDLE = {{"где вы все?", "where is everyone?"}, {"выходите, я не кусаюсь", "come out, i don't bite"}, {"слышу тебя!", "i can hear you!"},
+            {"эта ваза какая-то подозрительная", "that vase looks suspicious"}, {"я найду вас всех", "i'll find you all"}};
+    static final String[][] HOT_MINE = {{"ааа у меня подушка!!", "aaa i have the pillow!!"}, {"кому подушечку?", "who wants a pillow?"}, {"горячо!!", "hot!!"},
+            {"лови!", "catch!"}};
+    static final String[][] HOT_RUN = {{"беги от {Aa}!!", "run from {A}!!"}, {"у {Aa} подушка!", "{A} has the pillow!"}, {"не подходи, {A}!", "stay away, {A}!"}};
+    static final String[][] HOT_IDLE = {{"у кого подушка?", "who has the pillow?"}, {"не подходи ко мне", "stay away from me"}, {"пахнет жареными перьями", "smells like burnt feathers"},
+            {"я быстрый, не догонишь", "i'm fast, can't catch me"}};
+    static final String[][] BOOM_SEEN = {{"БАБАХ", "KABOOM"}, {"{A} взорвался лол", "{A} exploded lol"}, {"перья везде", "feathers everywhere"}, {"ахахах {A}", "hahaha {A}"}};
+    static final String[][] BOOM_ME = {{"ну и зачем мне её дали", "why did they give it to me"}, {"это {A} виноват", "it's {A}'s fault"}, {"бабах(", "boom :("}};
+    static final String[][] CHAMP = {{"ЧЕМПИОН", "CHAMPION"}, {"гг изи)", "gg ez :)"}, {"я лучший котик", "i'm the best cat"}, {"кто следующий?", "who's next?"}};
+    static final String[][] PARTY_LOSE = {{"гг", "gg"}, {"еще раз!", "again!"}, {"в следующий раз точно", "next time for sure"}, {"было весело", "that was fun"}};
+    static final String[][] HIDE_SEEK_WIN = {{"всех нашли!", "found everyone!"}, {"от нас не спрячешься", "you can't hide from us"}, {"гг", "gg"}};
+    static final String[][] HIDE_HIDE_WIN = {{"не нашли меня))", "you didn't find me :D"}, {"лучшее место", "best spot ever"}, {"ура!!", "yay!!"}};
     static final String[][] END_WIN = {{"гг", "gg"}, {"изи", "ez"}, {"ура!!", "yay!!"}, {"мы смогли", "we did it"}};
     static final String[][] END_LOSE = {{"эх", "ugh"}, {"гг", "gg"}, {"в следующий раз", "next time"}, {"ну как так", "how"}};
     static final String[][] END_KNEW = {{"я так и знал что это {A}", "i knew it was {A}"}, {"говорил же, {A}!", "told you, {A}!"}};

@@ -51,15 +51,20 @@ final class MysteryGame {
     static final int C_PILLOW = 1;
     static final int C_WATER = 2;
     static final int C_OOPS = 3;
+    /** Горячая подушка взорвалась в лапах. */
+    static final int C_BOOM = 4;
 
     // ---- победа
     static final int W_NONE = 0;
     static final int W_INNOCENTS = 1;
     static final int W_KILLER = 2;
+    /** Один чемпион (подушечная битва, горячая подушка); champ = -1 — выжившие вместе. */
+    static final int W_SOLO = 3;
     static final int R_SOAKED = 1;
     static final int R_TIME = 2;
     static final int R_ALL_OUT = 3;
     static final int R_LEFT = 4;
+    static final int R_LAST = 5;
 
     // ---- события (звуки)
     static final int E_SWING = 1;
@@ -81,6 +86,10 @@ final class MysteryGame {
     static final int E_FLASH = 1 << 16;
     static final int E_SOAK = 1 << 17;
     static final int E_JUMP = 1 << 18;
+    /** Прятки: ищущий открыл глаза. */
+    static final int E_GO = 1 << 19;
+    /** Горячая подушка: появилась новая. */
+    static final int E_HOT = 1 << 20;
 
     // ---- лента событий
     static final int F_KNOCK = 1;        // a выбит подушкой
@@ -97,6 +106,10 @@ final class MysteryGame {
     static final int F_PEEL = 12;        // a поскользнулся на банане
     static final int F_DISGUISE = 13;    // кто-то переоделся (видят только духи)
     static final int F_TIDE = 14;        // прилив заливает пляж
+    static final int F_FOUND = 15;       // a найден ищущим b
+    static final int F_BOOM = 16;        // горячая подушка взорвалась у a (передал b)
+    static final int F_HOT = 17;         // новая горячая подушка у a
+    static final int F_TAUNT = 18;       // прятки: перекличка мяуканьем
 
     // ---- эффекты (для картинки)
     static final int X_BEAM = 1;
@@ -113,8 +126,15 @@ final class MysteryGame {
     static final int M_SURVIVOR = 2;
     static final int M_DARK = 3;
     static final int M_RACE = 4;
-    static final int MODES = 5;
-    static final String[] MODE_NAMES = {"Классика", "Два злодея", "Последний герой", "Ночь без света", "Тараканьи бега"};
+    static final int M_FIGHT = 5;
+    static final int M_HIDE = 6;
+    static final int M_HOT = 7;
+    static final int MODES = 8;
+    static final String[] MODE_NAMES = {"Классика", "Два злодея", "Последний герой", "Ночь без света", "Тараканьи бега",
+            "Подушечная битва", "Прятки", "Горячая подушка"};
+    /** Прятки: столько секунд ищущий считает с закрытыми глазами. */
+    static final float HIDE_TIME = 20.0F;
+    static final int FIGHT_LIVES = 4;
 
     // ---- предметы
     static final int I_BANANA = 1;
@@ -140,6 +160,11 @@ final class MysteryGame {
     static final int X_PURR = 14;
     static final int X_EAT = 15;
     static final int X_YARN = 16;
+    static final int X_BOOM = 17;
+    static final int X_PASS = 18;
+    static final int X_FOUND = 19;
+    /** Перекличка в прятках: громкое мяу, слышно далеко. */
+    static final int X_TAUNT = 20;
 
     static final float DISGUISE_TIME = 22.0F;
 
@@ -229,6 +254,8 @@ final class MysteryGame {
         // предметы
         int held;
         boolean inBox;
+        /** Прятки: котик превратился в предмет (1 — цветок в горшке, 2 — бочка, 3 — ваза), 0 — нет. */
+        int prop;
         int disguise = -1;
         /** Полная перезарядка (для колечка у прицела). */
         float atkMax = 1;
@@ -313,6 +340,17 @@ final class MysteryGame {
     private float coinT;
     final int[] coins = new int[COIN_SLOTS];
     int mode = M_CLASSIC;
+    /** Весёлые режимы: чемпион, горячая подушка (у кого, сколько до взрыва), перекличка в прятках. */
+    int champ = -1;
+    int hot = -1;
+    float hotT;
+    float hotMax = 1;
+    int hotFrom = -1;
+    float hotCd;
+    private float hotWait;
+    float meowIn;
+    /** Прятки: какое укрытие занял каждый бот (только у хозяина, чтобы не прятаться всем в одной комнате). */
+    final int[] hideClaim = new int[MAX];
     /** Лужи режима «Тараканьи бега» (клетки). */
     final java.util.Set<Integer> racePuddles = new java.util.HashSet<>();
 
@@ -368,7 +406,40 @@ final class MysteryGame {
     }
 
     float roundTime() {
-        return mode == M_SURVIVOR ? 120.0F : ROUND;
+        return switch (mode) {
+            case M_SURVIVOR -> 120.0F;
+            case M_FIGHT -> 150.0F;
+            case M_HIDE -> HIDE_TIME + 100.0F;
+            case M_HOT -> 360.0F;
+            default -> ROUND;
+        };
+    }
+
+    /** Весёлый режим без детективов, монеток и тайных ролей. */
+    boolean party() {
+        return mode >= M_FIGHT;
+    }
+
+    /** Может ли i попасть подушкой по j. */
+    boolean canHit(int i, int j) {
+        Player q = players[j];
+        if (j == i || !q.here || !q.alive) {
+            return false;
+        }
+        return mode == M_FIGHT || q.role != KILLER;
+    }
+
+    /** Прятки: ищущий ещё считает с закрытыми глазами. */
+    boolean counting() {
+        return mode == M_HIDE && (phase == ROLES || phase == PLAY && time < HIDE_TIME);
+    }
+
+    int aliveCount() {
+        int n = 0;
+        for (Player p : players) {
+            n += p.here && p.alive ? 1 : 0;
+        }
+        return n;
     }
 
     float speedMul() {
@@ -431,7 +502,16 @@ final class MysteryGame {
         java.util.Set<Integer> killers = new java.util.HashSet<>();
         detective = -1;
         detective2 = -1;
-        if (mode == M_SURVIVOR) {
+        if (mode == M_FIGHT) {
+            killers.addAll(in);   // все против всех, у каждого подушка
+        } else if (mode == M_HIDE) {
+            int ns = in.size() >= 6 ? 2 : 1;
+            for (int k = 0; k < ns && k < in.size(); k++) {
+                killers.add(in.get(k));
+            }
+        } else if (mode == M_HOT) {
+            // ролей нет: подушка сама найдёт, кому достаться
+        } else if (mode == M_SURVIVOR) {
             // один герой с водомётом против всех
             detective = in.isEmpty() ? -1 : in.get(0);
             for (int k = 1; k < in.size(); k++) {
@@ -451,6 +531,9 @@ final class MysteryGame {
         killer = killers.isEmpty() ? -1 : killers.iterator().next();
         List<float[]> spots = new ArrayList<>(map.spawns);
         java.util.Collections.shuffle(spots, rnd);
+        if (mode == M_FIGHT || mode == M_HOT) {
+            spots = scatter(in.size());   // все против всех: разбежаться по дому, а не толпиться в холле
+        }
         int k = 0;
         for (int i = 0; i < MAX; i++) {
             Player p = players[i];
@@ -477,7 +560,7 @@ final class MysteryGame {
             p.coins = 0;
             p.coinsTotal = 0;
             p.gun = p.role == DETECTIVE;
-            p.lives = mode == M_SURVIVOR && p.role == DETECTIVE ? 3 : 1;
+            p.lives = mode == M_SURVIVOR && p.role == DETECTIVE ? 3 : mode == M_FIGHT ? FIGHT_LIVES : 1;
             p.ammo = mode == M_SURVIVOR && p.role == DETECTIVE ? 9 : -1;
             p.invulT = 0;
             p.oneShot = false;
@@ -500,6 +583,7 @@ final class MysteryGame {
             p.atkMax = 1;
             p.held = 0;
             p.inBox = false;
+            p.prop = 0;
             p.disguise = -1;
             p.disguiseT = 0;
             p.bodyUsed = false;
@@ -518,20 +602,54 @@ final class MysteryGame {
         hunt = false;
         gunDropped = false;
         java.util.Arrays.fill(coins, -1);
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 10 && !party(); i++) {
             spawnCoin(i);
         }
+        champ = -1;
+        hot = -1;
+        hotT = 0;
+        hotMax = 1;
+        hotFrom = -1;
+        hotCd = 0;
+        hotWait = 2.5F;
+        meowIn = HIDE_TIME + 30;
+        java.util.Arrays.fill(hideClaim, -1);
         knocks.clear();
         shots.clear();
         fx.clear();
         feed.clear();
         coinT = 0;
-        blackoutAt = 50 + rnd.nextFloat() * 50;
-        blackoutAt2 = 120 + rnd.nextFloat() * 40;
+        blackoutAt = party() ? 9999 : 50 + rnd.nextFloat() * 50;   // в весёлых режимах свет не гаснет
+        blackoutAt2 = party() ? 9999 : 120 + rnd.nextFloat() * 40;
         sprinklerT = 30 + rnd.nextFloat() * 25;
         sprinklerOn = 0;
         lightningIn = 6 + rnd.nextFloat() * 6;
         events |= E_START;
+    }
+
+    /** Места подальше друг от друга (на одном этаже не ближе 7 м). */
+    private List<float[]> scatter(int n) {
+        List<float[]> out = new ArrayList<>();
+        for (int tries = 0; tries < 400 && out.size() < n; tries++) {
+            int c = map.coinCells[rnd.nextInt(map.coinCells.length)];
+            if (map.kind[c] != MysteryMap.FLOOR && map.kind[c] != MysteryMap.GRASS || map.hide[c] || map.door[c] || map.tide[c]) {
+                continue;
+            }
+            int l = MysteryMap.lvlOf(c);
+            float x = MysteryMap.xOf(c) + 0.5F;
+            float z = MysteryMap.zOf(c) + 0.5F;
+            boolean ok = true;
+            for (float[] o : out) {
+                ok &= (int) o[0] != l || Math.hypot(o[1] - x, o[2] - z) > (tries < 250 ? 7 : 3);
+            }
+            if (ok) {
+                out.add(new float[] {l, x, z});
+            }
+        }
+        while (out.size() < n) {
+            out.add(map.spawns.get(out.size() % map.spawns.size()));
+        }
+        return out;
     }
 
     /** Бананы, уточки и коробки по комнатам; в «Тараканьих бегах» — лужи везде. */
@@ -539,7 +657,8 @@ final class MysteryGame {
         items.clear();
         racePuddles.clear();
         java.util.Set<Integer> used = new java.util.HashSet<>();
-        int[][] plan = {{I_BANANA, 5}, {I_DUCK, 7}, {I_BOX, 3}, {I_CATNIP, 3}, {I_YARN, 3}, {I_FISH, 4}};
+        int[][] plan = {{I_BANANA, mode == M_HOT || mode == M_FIGHT ? 8 : 5}, {I_DUCK, 7}, {I_BOX, mode == M_HIDE ? 7 : 3}, {I_CATNIP, 3},
+                {I_YARN, 3}, {I_FISH, 4}};
         for (int[] pl : plan) {
             for (int k = 0; k < pl[1]; k++) {
                 int c = freeCell(used, pl[0] == I_BOX || pl[0] == I_CATNIP ? 3.0F : 1.5F);
@@ -810,6 +929,9 @@ final class MysteryGame {
     /** Съесть рыбку: «ням» и 6 секунд бегает быстрее. */
     void eat(int i, Player p) {
         p.fishT = 6.0F;
+        if (mode == M_FIGHT && p.lives < FIGHT_LIVES) {
+            p.lives++;   // в подушечной битве рыбка лечит сердечко
+        }
         addFx(X_EAT, p.b.x, p.b.y + 0.6F, p.b.z, 0, 0, 0);
         fx.get(fx.size() - 1).who = i;
     }
@@ -889,7 +1011,7 @@ final class MysteryGame {
             return;
         }
         time += dt;
-        if (!hunt && roundTime() - time <= HUNT_LEFT && mode != M_SURVIVOR) {
+        if (!hunt && roundTime() - time <= HUNT_LEFT && mode != M_SURVIVOR && !party()) {
             hunt = true;
             events |= E_HUNT;
             feed(F_HUNT, -1, -1);
@@ -900,7 +1022,14 @@ final class MysteryGame {
             feed(F_TIDE, -1, -1);
         }
         tideWas = high;
-        coinsTick(dt);
+        if (!party()) {
+            coinsTick(dt);
+        }
+        if (mode == M_HOT) {
+            hotTick(dt);
+        } else if (mode == M_HIDE) {
+            hideTick(dt);
+        }
         actions();
         shotsTick(dt);
         for (int i = 0; i < MAX; i++) {
@@ -966,7 +1095,7 @@ final class MysteryGame {
         }
         if (p.alive) {
             int c = cellOf(p);
-            p.hidden = p.inBox || c >= 0 && map.hide[c] && (p.sneak || !p.moving) && p.jy < 0.05F;
+            p.hidden = p.inBox || p.prop > 0 && !p.moving && p.jy < 0.05F || c >= 0 && map.hide[c] && (p.sneak || !p.moving) && p.jy < 0.05F;
         } else {
             p.hidden = false;
         }
@@ -1029,7 +1158,12 @@ final class MysteryGame {
         if (p.catnipT > 0) {
             speed = 0;   // под мятой котик танцует на месте
         }
-        if (p.inBox) {
+        if (mode == M_HOT && hot >= 0 && players[hot] == p) {
+            speed *= 1.12F;   // с горячей подушкой бегают быстрее — догнать и передать
+        } else if (mode == M_HIDE && p.role == KILLER) {
+            speed = counting() ? 0 : speed * 1.04F;   // ищущий считает с закрытыми глазами
+        }
+        if (p.inBox || p.prop > 0) {
             speed = SNEAK * 0.9F;
         }
         if (p.role == KILLER && (hunt || mode == M_RACE)) {
@@ -1051,7 +1185,7 @@ final class MysteryGame {
         p.lastVz = (p.b.z - oz) / Math.max(1.0E-4F, dt);
         p.moving = moved > dt * 0.5F;
         p.walk += moved * 4.0F;
-        if (p.inJump && p.jy <= 0.001F && p.vy <= 0) {
+        if (p.inJump && p.jy <= 0.001F && p.vy <= 0 && !(mode == M_HIDE && p.role == KILLER && counting())) {
             p.vy = 4.2F;
             events |= E_JUMP;
         }
@@ -1123,7 +1257,11 @@ final class MysteryGame {
             }
             if (p.wantAttack) {
                 p.wantAttack = false;
-                if (p.alive && phase == PLAY && p.catnipT <= 0) {
+                if (p.alive && phase == PLAY && p.catnipT <= 0 && mode == M_HOT) {
+                    if (i == hot && !p.inBox) {
+                        hotSwing(i);
+                    }
+                } else if (p.alive && phase == PLAY && p.catnipT <= 0) {
                     if (p.inBox && (p.role == KILLER && p.pillow || p.armed())) {
                         leaveBox(i);   // выскочить из коробки и сразу ударить
                     }
@@ -1161,8 +1299,12 @@ final class MysteryGame {
             leaveBox(i);
             return;
         }
+        if (p.prop > 0) {
+            unprop(i);
+            return;
+        }
         // злодей надевает шапку и шёрстку выбитого котика
-        if (p.role == KILLER && phase == PLAY) {
+        if (p.role == KILLER && phase == PLAY && !party()) {
             int body = bodyNear(p);
             if (body >= 0) {
                 p.disguise = body;
@@ -1184,6 +1326,14 @@ final class MysteryGame {
             return;
         }
         int s = secretNear(p);
+        if (s < 0 && mode == M_HIDE && p.role != KILLER && phase != END && p.held != I_FISH) {
+            // прятки: E — превратиться в предмет (замри — и тебя не отличить от мебели)
+            p.prop = 1 + rnd.nextInt(3);
+            p.held = 0;
+            addFx(X_POOF, p.b.x, p.b.y + 0.4F, p.b.z, 0, 0, 0);
+            addFx(X_DISGUISE, p.b.x, p.b.y + 0.4F, p.b.z, 0, 0, 0);
+            return;
+        }
         if (s < 0 && p.held == I_FISH) {
             p.held = 0;
             eat(i, p);
@@ -1203,6 +1353,15 @@ final class MysteryGame {
             events |= E_SECRET;
             addFx(X_POOF, p.b.x, p.b.y + 0.5F, p.b.z, 0, 0, 0);
         }
+    }
+
+    void unprop(int i) {
+        Player p = players[i];
+        if (p.prop == 0) {
+            return;
+        }
+        p.prop = 0;
+        addFx(X_POOF, p.b.x, p.b.y + 0.4F, p.b.z, 0, 0, 0);
     }
 
     void leaveBox(int i) {
@@ -1291,7 +1450,17 @@ final class MysteryGame {
 
     /** «Последний герой»: первые секунды злодеи только разбегаются. */
     boolean truce() {
-        return phase == PLAY && time < (mode == M_SURVIVOR ? 8 : KILLER_START);
+        return phase == PLAY && time < truceEnd();
+    }
+
+    /** Когда в начале раунда подушки становятся опасны. */
+    float truceEnd() {
+        return switch (mode) {
+            case M_SURVIVOR -> 8;
+            case M_FIGHT -> 3;
+            case M_HIDE -> HIDE_TIME;
+            default -> KILLER_START;
+        };
     }
 
     private void melee(int i) {
@@ -1299,8 +1468,8 @@ final class MysteryGame {
         if (p.atkCd > 0 || truce()) {
             return;
         }
-        p.atkCd = MELEE_CD;
-        p.atkMax = MELEE_CD;
+        p.atkCd = mode == M_FIGHT ? 1.5F : MELEE_CD;
+        p.atkMax = p.atkCd;
         p.swingT = 0.4F;
         events |= E_SWING;
         p.disguiseT = Math.min(p.disguiseT, 0.01F);
@@ -1310,7 +1479,7 @@ final class MysteryGame {
         float bd = MELEE_RANGE;
         for (int j = 0; j < MAX; j++) {
             Player q = players[j];
-            if (j == i || !q.here || !q.alive || q.role == KILLER) {
+            if (!canHit(i, j)) {
                 continue;
             }
             float dx = q.b.x - p.b.x;
@@ -1336,6 +1505,11 @@ final class MysteryGame {
 
     /** Злодей кого-то выбил: перезарядка и «аллергия на перья» — чихнёт один раз в случайный момент. */
     private void afterKill(Player k) {
+        if (party()) {
+            k.atkCd = Math.max(k.atkCd, MELEE_CD);
+            k.atkMax = Math.max(k.atkMax, MELEE_CD);
+            return;
+        }
         if (mode == M_SURVIVOR) {
             k.atkCd = Math.max(k.atkCd, 2.0F);
             k.atkMax = Math.max(k.atkMax, 2.0F);
@@ -1387,7 +1561,7 @@ final class MysteryGame {
                 float nz = k.ppz + k.pvz * h;
                 for (int j = 0; j < MAX; j++) {
                     Player q = players[j];
-                    if (j == i || !q.here || !q.alive || q.role == KILLER) {
+                    if (!canHit(i, j)) {
                         continue;
                     }
                     if (Math.hypot(q.b.x - nx, q.b.z - nz) < 0.45F && ny > q.b.y - 0.1F && ny < q.b.y + 1.05F) {
@@ -1581,10 +1755,17 @@ final class MysteryGame {
         if (!q.alive || q.invulT > 0 && cause == C_PILLOW) {
             return;
         }
+        if (mode == M_HIDE && cause == C_PILLOW) {
+            found(j, by);
+            return;
+        }
         if (q.lives > 1 && cause == C_PILLOW) {
             // герой держит удар: отлетает, теряет сердечко и пару секунд неуязвим
             q.lives--;
-            q.invulT = 2.5F;
+            q.invulT = mode == M_FIGHT ? 3.0F : 2.5F;
+            if (mode == M_FIGHT && by >= 0) {
+                players[by].stars++;
+            }
             if (by >= 0) {
                 float ddx = q.b.x - players[by].b.x;
                 float ddz = q.b.z - players[by].b.z;
@@ -1629,6 +1810,7 @@ final class MysteryGame {
         if (q.inBox) {
             leaveBox(indexOf(q));
         }
+        unprop(indexOf(q));
         q.held = 0;
         q.disguise = -1;
         q.disguiseT = 0;
@@ -1663,14 +1845,15 @@ final class MysteryGame {
         q.dz = q.b.z;
         q.dl = q.b.lvl;
         q.dyaw = q.yaw;
-        addFx(cause == C_PILLOW ? X_MEOW_ANGRY : X_HISS, q.sx, q.b.y + 0.6F, q.sz, 0, 0, 0);
+        boolean soft = cause == C_PILLOW || cause == C_BOOM;
+        addFx(soft ? X_MEOW_ANGRY : X_HISS, q.sx, q.b.y + 0.6F, q.sz, 0, 0, 0);
         fx.get(fx.size() - 1).who = j;
         q.emote = -1;
         q.hidden = false;
         q.slipT = 0;
         q.jy = 0;
-        events |= cause == C_PILLOW ? E_KNOCK : E_SOAK;
-        addFx(cause == C_PILLOW ? X_FEATHERS : X_SPLASH, q.b.x, q.b.y + 0.6F, q.b.z, 0, 0, 0);
+        events |= soft ? E_KNOCK : E_SOAK;
+        addFx(soft ? X_FEATHERS : X_SPLASH, q.b.x, q.b.y + 0.6F, q.b.z, 0, 0, 0);
         fx.get(fx.size() - 1).who = by;
         if (cause == C_PILLOW && by >= 0) {
             Knock k = new Knock();
@@ -1801,7 +1984,245 @@ final class MysteryGame {
         }
     }
 
+    /** Подушечная битва по времени: больше сердечек, потом больше выбитых. */
+    private int leader() {
+        int best = -1;
+        float bs = -1;
+        for (int i = 0; i < MAX; i++) {
+            Player p = players[i];
+            if (p.here && p.alive) {
+                float sc = p.lives * 100 + p.kills * 10 + p.stars;
+                if (sc > bs) {
+                    bs = sc;
+                    best = i;
+                }
+            }
+        }
+        return best;
+    }
+
+    // ------------------------------------------------------------------ прятки
+    /** Ищущий нашёл (стукнул подушкой) — найденный тоже становится ищущим. */
+    private void found(int j, int by) {
+        Player q = players[j];
+        if (q.role == KILLER || !q.alive) {
+            return;
+        }
+        if (q.inBox) {
+            leaveBox(j);
+        }
+        unprop(j);
+        q.role = KILLER;
+        q.pillow = true;
+        q.pState = 0;
+        q.atkCd = 2.0F;
+        q.atkMax = 2.0F;
+        q.throwCd = 3.0F;
+        q.hidden = false;
+        q.invulT = 1.0F;
+        if (by >= 0) {
+            Player a = players[by];
+            a.kills++;
+            a.stars += 2;
+            float ddx = q.b.x - a.b.x;
+            float ddz = q.b.z - a.b.z;
+            float dl = Math.max(0.01F, (float) Math.hypot(ddx, ddz));
+            q.slipT = 0.45F;
+            q.slipCd = 1.0F;
+            q.vx = ddx / dl * 5.0F;
+            q.vz = ddz / dl * 5.0F;
+            q.warp++;
+        }
+        events |= E_KNOCK;
+        addFx(X_FEATHERS, q.b.x, q.b.y + 0.6F, q.b.z, 0, 0, 0);
+        fx.get(fx.size() - 1).who = by;
+        addFx(X_FOUND, q.b.x, q.b.y + 0.7F, q.b.z, 0, 0, 0);
+        fx.get(fx.size() - 1).who = j;
+        feed(F_FOUND, j, by);
+    }
+
+    private void hideTick(float dt) {
+        if (time >= HIDE_TIME && time - dt < HIDE_TIME) {
+            events |= E_GO;
+        }
+        if (time < HIDE_TIME) {
+            return;
+        }
+        meowIn -= dt;
+        if (meowIn <= 0) {
+            // перекличка: все спрятавшиеся громко мяукают — ищущим подсказка, им самим очки
+            meowIn = timeLeft() < 45 ? 15 : 30;
+            boolean any = false;
+            for (int i = 0; i < MAX; i++) {
+                Player p = players[i];
+                if (p.here && p.alive && p.role != KILLER) {
+                    addFx(X_TAUNT, p.b.x, p.b.y + 0.7F, p.b.z, 0, 0, 0);
+                    fx.get(fx.size() - 1).who = i;
+                    p.stars++;
+                    any = true;
+                }
+            }
+            if (any) {
+                feed(F_TAUNT, -1, -1);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ горячая подушка
+    private void hotTick(float dt) {
+        if (hot >= 0 && !(players[hot].here && players[hot].alive)) {
+            hot = -1;
+            hotWait = 1.5F;
+        }
+        if (hot < 0) {
+            hotWait -= dt;
+            if (hotWait <= 0 && aliveCount() >= 2) {
+                newHot();
+            }
+            return;
+        }
+        hotT -= dt;
+        hotCd -= dt;
+        Player h = players[hot];
+        if (hotCd <= 0 && !h.inBox) {
+            // касание: подушка перескакивает к тому, кого догнали
+            int best = -1;
+            float bd = 0.95F;
+            for (int j = 0; j < MAX; j++) {
+                Player q = players[j];
+                if (j == hot || !q.here || !q.alive || Math.abs(q.b.y - h.b.y) > 1.0F || j == hotFrom && hotCd > -1.0F) {
+                    continue;
+                }
+                float d = (float) Math.hypot(q.b.x - h.b.x, q.b.z - h.b.z);
+                if (d < bd) {
+                    bd = d;
+                    best = j;
+                }
+            }
+            if (best >= 0) {
+                passHot(best);
+            }
+        }
+        if (hotT <= 0) {
+            boom();
+        }
+    }
+
+    private void newHot() {
+        List<Integer> c = new ArrayList<>();
+        for (int i = 0; i < MAX; i++) {
+            if (players[i].here && players[i].alive) {
+                c.add(i);
+            }
+        }
+        if (c.isEmpty()) {
+            return;
+        }
+        hot = c.get(rnd.nextInt(c.size()));
+        hotMax = 8 + 1.1F * c.size() + rnd.nextFloat() * 4;
+        hotT = hotMax;
+        hotFrom = -1;
+        hotCd = 1.2F;
+        events |= E_HOT;
+        Player h = players[hot];
+        addFx(X_PASS, h.b.x, h.b.y + 0.8F, h.b.z, 0, 0, 0);
+        fx.get(fx.size() - 1).who = hot;
+        feed(F_HOT, hot, -1);
+    }
+
+    private void passHot(int j) {
+        hotFrom = hot;
+        hot = j;
+        hotCd = 0.5F;
+        players[hotFrom].stars++;
+        Player q = players[j];
+        addFx(X_PASS, q.b.x, q.b.y + 0.8F, q.b.z, 0, 0, 0);
+        fx.get(fx.size() - 1).who = j;
+        if (rnd.nextFloat() < 0.5F) {
+            addFx(X_MEOW_ANGRY, q.b.x, q.b.y + 0.7F, q.b.z, 0, 0, 0);   // «ай, горячо!»
+            fx.get(fx.size() - 1).who = j;
+        }
+    }
+
+    /** ЛКМ с горячей подушкой: сунуть её тому, кто перед носом. */
+    private void hotSwing(int i) {
+        Player p = players[i];
+        if (p.atkCd > 0) {
+            return;
+        }
+        p.atkCd = 0.45F;
+        p.atkMax = 0.45F;
+        p.swingT = 0.4F;
+        events |= E_SWING;
+        if (hotCd > 0) {
+            return;
+        }
+        float fx0 = (float) Math.sin(p.yaw);
+        float fz0 = (float) Math.cos(p.yaw);
+        int best = -1;
+        float bd = MELEE_RANGE + 0.1F;
+        for (int j = 0; j < MAX; j++) {
+            Player q = players[j];
+            if (j == i || !q.here || !q.alive || Math.abs(q.b.y - p.b.y) > 1.0F || j == hotFrom && hotCd > -1.0F) {
+                continue;
+            }
+            float dx = q.b.x - p.b.x;
+            float dz = q.b.z - p.b.z;
+            float d = (float) Math.hypot(dx, dz);
+            float dot = d < 0.01F ? 1 : (dx * fx0 + dz * fz0) / d;
+            if (d < bd && (dot > 0.4F || d < 0.7F) && clear(p.b.x, p.b.y + 0.5F, p.b.z, q.b.x, q.b.y + 0.5F, q.b.z)) {
+                bd = d;
+                best = j;
+            }
+        }
+        if (best >= 0) {
+            passHot(best);
+        }
+    }
+
+    /** Бабах: подушка лопнула облаком перьев, держатель выбывает. */
+    private void boom() {
+        int h = hot;
+        int from = hotFrom;
+        hot = -1;
+        hotFrom = -1;
+        hotWait = 3.0F;
+        Player p = players[h];
+        addFx(X_BOOM, p.b.x, p.b.y + 0.7F, p.b.z, 0, 0, 0);
+        fx.get(fx.size() - 1).who = h;
+        for (int k = 0; k < 3; k++) {
+            float a = k * 2.1F;
+            addFx(X_FEATHERS, p.b.x + (float) Math.cos(a) * 0.5F, p.b.y + 0.5F + k * 0.3F, p.b.z + (float) Math.sin(a) * 0.5F, 0, 0, 0);
+            fx.get(fx.size() - 1).who = h;
+        }
+        addFx(X_POOF, p.b.x, p.b.y + 0.6F, p.b.z, 0, 0, 0);
+        knock(h, -1, C_BOOM);
+        if (from >= 0 && players[from].here) {
+            players[from].stars += 2;
+            players[from].kills++;
+        }
+        feed(F_BOOM, h, from);
+    }
+
     private void checkWin() {
+        if (mode == M_FIGHT || mode == M_HOT) {
+            int alive = 0;
+            int last = -1;
+            for (int i = 0; i < MAX; i++) {
+                if (players[i].here && players[i].alive) {
+                    alive++;
+                    last = i;
+                }
+            }
+            if (alive <= 1) {
+                champ = last;
+                finish(W_SOLO, R_LAST);
+            } else if (time >= roundTime()) {
+                champ = mode == M_FIGHT ? leader() : -1;
+                finish(W_SOLO, R_TIME);
+            }
+            return;
+        }
         int killersIn = 0;
         int killersAlive = 0;
         int innocents = 0;
@@ -1844,6 +2265,10 @@ final class MysteryGame {
         winReason = reason;
         events |= E_END;
         awards();
+        if (party()) {
+            award[0] = -1;   // в весёлых режимах некого подозревать и некому притворяться
+            award[1] = -1;
+        }
         int h = hero();
         if (h >= 0) {
             players[h].stars += 3;
@@ -1853,7 +2278,9 @@ final class MysteryGame {
             if (!p.here) {
                 continue;
             }
-            if (p.role == KILLER) {
+            if (party()) {
+                p.stars += Math.min(5, p.kills) + (p.alive ? 1 : 0) + (won(i) ? 3 : 0);
+            } else if (p.role == KILLER) {
                 p.stars += Math.min(5, p.kills) + (w == W_KILLER ? 3 : 0);
             } else {
                 p.stars += (p.alive ? 2 : 0) + Math.min(2, p.coinsTotal / 5) + (w == W_INNOCENTS ? 1 : 0) + (p.tookGun ? 1 : 0);
@@ -1979,6 +2406,9 @@ final class MysteryGame {
 
     boolean won(int i) {
         Player p = players[i];
+        if (winner == W_SOLO) {
+            return champ >= 0 ? i == champ : p.here && p.alive;
+        }
         return winner == W_KILLER ? p.role == KILLER : winner == W_INNOCENTS && p.role != KILLER;
     }
 
@@ -2134,6 +2564,11 @@ final class MysteryGame {
         o.writeFloat(flashT);
         o.writeFloat(blackoutT);
         o.writeByte(mode);
+        o.writeByte(champ);
+        o.writeByte(hot);
+        o.writeFloat(hotT);
+        o.writeFloat(hotMax);
+        o.writeFloat(meowIn);
         for (int i = 0; i < MAX; i++) {
             Player p = players[i];
             int f1 = (p.here ? 1 : 0) | (p.bot ? 2 : 0) | (p.alive ? 4 : 0) | (p.spirit ? 8 : 0) | (p.hidden ? 16 : 0) | (p.sneak ? 32 : 0)
@@ -2185,9 +2620,9 @@ final class MysteryGame {
             o.writeByte(p.warp);
             o.writeByte(Math.min(15, p.lives) | (p.invulT > 0 ? 16 : 0));
             o.writeByte(p.ammo < 0 ? 255 : Math.min(254, p.ammo));
-            o.writeByte((p.sneezeT > 0 ? 1 : 0) | (p.catnipT > 0 ? 2 : 0) | (p.fishT > 0 ? 4 : 0) | (p.held == I_FISH ? 8 : 0));
+            o.writeByte((p.sneezeT > 0 ? 1 : 0) | (p.catnipT > 0 ? 2 : 0) | (p.fishT > 0 ? 4 : 0) | (p.held == I_FISH ? 8 : 0) | (p.prop & 3) << 4);
             o.writeByte(Math.min(255, Math.round(p.atkMax * 20)));
-            boolean show = phase == END || p.role == DETECTIVE && p.alive && p.gun;
+            boolean show = phase == END || party() || p.role == DETECTIVE && p.alive && p.gun;
             o.writeByte(show ? p.role : UNKNOWN);
             if (phase == END) {
                 o.writeByte(p.kills);
@@ -2291,6 +2726,11 @@ final class MysteryGame {
         flashT = in.readFloat();
         blackoutT = in.readFloat();
         mode = in.readUnsignedByte();
+        champ = in.readByte();
+        hot = in.readByte();
+        hotT = in.readFloat();
+        hotMax = Math.max(0.1F, in.readFloat());
+        meowIn = in.readFloat();
         if (oldPhase == END && phase != END) {
             java.util.Arrays.fill(knownRole, UNKNOWN);
         }
@@ -2367,6 +2807,7 @@ final class MysteryGame {
             if ((f3 & 8) != 0) {
                 p.held = I_FISH;
             }
+            p.prop = f3 >> 4 & 3;
             p.atkMax = Math.max(0.05F, in.readUnsignedByte() / 20.0F);
             int role = in.readUnsignedByte();
             if (phase == END) {

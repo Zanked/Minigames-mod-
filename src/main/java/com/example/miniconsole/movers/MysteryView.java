@@ -67,6 +67,9 @@ final class MysteryView {
     private final MMesh catnipSmall = new MMesh();
     private final MMesh yarn = new MMesh();
     private final MMesh fish = new MMesh();
+    /** Горячая подушка (оранжево-красная, с «фитилём») и предметы, в которые превращаются в прятках. */
+    private final MMesh hotPillow = new MMesh();
+    private final MMesh[] props = {new MMesh(), new MMesh(), new MMesh()};
     private final String[] lastChat = new String[MysteryGame.MAX];
     private final float[] m = new float[9];
     private final float[] o = new float[3];
@@ -108,6 +111,47 @@ final class MysteryView {
         pillow.box(-0.05F, 0.075F, -0.04F, 0.05F, 0.085F, 0.04F, 0xF08AB4, 0);
         pillow.finish();
         pillow.bake();
+        hotPillow.box(-0.24F, -0.06F, -0.17F, 0.24F, 0.06F, 0.17F, 0xFF7A3A, 0);
+        hotPillow.box(-0.2F, -0.08F, -0.13F, 0.2F, 0.08F, 0.13F, 0xFFA048, 0);
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sz = -1; sz <= 1; sz += 2) {
+                hotPillow.box(sx * 0.24F - 0.03F, -0.03F, sz * 0.17F - 0.03F, sx * 0.24F + 0.03F, 0.03F, sz * 0.17F + 0.03F, 0xE83A2A, 0);
+            }
+        }
+        hotPillow.box(-0.015F, 0.08F, -0.015F, 0.015F, 0.2F, 0.015F, 0x3A2A22, 0);   // фитиль
+        hotPillow.finish();
+        hotPillow.bake();
+        // цветок в горшке
+        MMesh pp = props[0];
+        pp.box(-0.2F, 0.0F, -0.2F, 0.2F, 0.32F, 0.2F, 0xC0603A, 0);
+        pp.box(-0.23F, 0.3F, -0.23F, 0.23F, 0.36F, 0.23F, 0xD8784A, 0);
+        pp.box(-0.18F, 0.34F, -0.18F, 0.18F, 0.37F, 0.18F, 0x5A3A26, 0);
+        pp.box(-0.04F, 0.36F, -0.04F, 0.04F, 0.7F, 0.04F, 0x3E7A3A, 0);
+        pp.box(-0.26F, 0.55F, -0.1F, 0.0F, 0.6F, 0.1F, 0x4E9A48, 0);
+        pp.box(0.0F, 0.62F, -0.1F, 0.26F, 0.67F, 0.1F, 0x4E9A48, 0);
+        pp.box(-0.1F, 0.48F, -0.26F, 0.1F, 0.53F, 0.0F, 0x5AAE52, 0);
+        pp.box(-0.09F, 0.68F, -0.09F, 0.09F, 0.82F, 0.09F, 0xF08AB4, 0);
+        pp.box(-0.04F, 0.72F, -0.1F, 0.04F, 0.78F, 0.1F, 0xFFD23F, 0);
+        pp.finish();
+        pp.bake();
+        // бочка с обручами
+        MMesh pb = props[1];
+        pb.box(-0.26F, 0.0F, -0.26F, 0.26F, 0.75F, 0.26F, 0x8A5A34, 0);
+        pb.box(-0.29F, 0.12F, -0.29F, 0.29F, 0.18F, 0.29F, 0x4A4A52, 0);
+        pb.box(-0.29F, 0.56F, -0.29F, 0.29F, 0.62F, 0.29F, 0x4A4A52, 0);
+        pb.box(-0.29F, 0.3F, -0.29F, 0.29F, 0.45F, 0.29F, 0x9A6A40, 0);
+        pb.box(-0.22F, 0.75F, -0.22F, 0.22F, 0.77F, 0.22F, 0x6A4428, 0);
+        pb.finish();
+        pb.bake();
+        // большая ваза
+        MMesh pv = props[2];
+        pv.box(-0.14F, 0.0F, -0.14F, 0.14F, 0.08F, 0.14F, 0x2E5A9A, 0);
+        pv.box(-0.22F, 0.08F, -0.22F, 0.22F, 0.45F, 0.22F, 0x3A6AB8, 0);
+        pv.box(-0.23F, 0.22F, -0.23F, 0.23F, 0.28F, 0.23F, 0xF2E8D0, 0);
+        pv.box(-0.12F, 0.45F, -0.12F, 0.12F, 0.68F, 0.12F, 0x3A6AB8, 0);
+        pv.box(-0.16F, 0.66F, -0.16F, 0.16F, 0.72F, 0.16F, 0x2E5A9A, 0);
+        pv.finish();
+        pv.bake();
         // водомёт: игрушечный, оранжевый с бирюзовым баком
         toyGun(gun, 0xF2994A, 0x4FC3D9, 1.0F);
         toyGun(smallGun, 0xF08AB4, 0x9FE0B8, 0.8F);
@@ -786,6 +830,18 @@ final class MysteryView {
         float dz = p.b.z - ez;
         float d = (float) Math.sqrt(dx * dx + dz * dz);
         boolean seeHidden = viewerSpirit || d < 1.3F;
+        if (p.prop > 0 && p.prop <= props.length) {
+            // прятки: котик-предмет — ваза, бочка или цветок; на ходу забавно подпрыгивает
+            float hop = p.moving ? Math.abs((float) Math.sin(p.walk * 1.6F)) * 0.12F : 0;
+            float wob = p.moving ? (float) Math.sin(p.walk * 1.6F) * 0.12F : 0;
+            MMesh.rotYXZ(m, p.yaw, 0, wob);
+            props[p.prop - 1].draw(r, m, p.b.x, p.b.y + p.jy + hop, p.b.z, 1.0F, 1.0F, 1.0F, light, MRaster.CULL);
+            MRig.shadow(r, p.b.x, p.b.y, p.b.z, 0.26F, 0.26F, 0, 0.6F);
+            if (viewerSpirit && d < 14) {
+                tag(g, p, i, p.b.x, p.b.y + 1.0F, p.b.z, ex, ey, ez);
+            }
+            return;
+        }
         if (p.hidden && !seeHidden && !p.inBox) {
             return;
         }
@@ -845,10 +901,33 @@ final class MysteryView {
             dot(hx, y + 0.55F, hz, 0.05F, 0xFFF4C0, rx, rz);
             dot(p.b.x + fx * 1.4F, p.b.y + 0.05F, p.b.z + fz * 1.4F, 0.18F, 0x8A8060, rx, rz);
         }
-        if (p.swingT > 0 && p.pillow || p.swingT > 0 && p.pState == 1) {
+        boolean hotOne = g.mode == MysteryGame.M_HOT && g.hot == i && p.alive;
+        if (p.swingT > 0 && (p.pillow || hotOne) || p.swingT > 0 && p.pState == 1) {
             float sw = 1 - p.swingT / 0.4F;
             MMesh.rotYXZ(m, p.yaw + 0.4F - sw * 1.6F, -0.6F + sw * 1.2F, 0.3F);
-            pillow.draw(r, m, p.b.x + fx * 0.45F, y + 0.75F - sw * 0.2F, p.b.z + fz * 0.45F, 1.15F, 1.15F, 1.15F, light, MRaster.CULL);
+            (hotOne ? hotPillow : pillow).draw(r, m, p.b.x + fx * 0.45F, y + 0.75F - sw * 0.2F, p.b.z + fz * 0.45F, 1.15F, 1.15F, 1.15F,
+                    hotOne ? Math.max(light, 1.0F) : light, MRaster.CULL);
+        } else if (g.party() && p.pillow && p.role == MysteryGame.KILLER && p.alive) {
+            // в весёлых режимах подушку не прячут: держат в лапах
+            // обнимает подушку перед собой (стоймя)
+            float cxp = p.b.x + fx * 0.3F;
+            float czp = p.b.z + fz * 0.3F;
+            MMesh.rotYXZ(m, p.yaw, 1.45F, (float) Math.sin(p.walk * 0.5F) * 0.12F);
+            pillow.draw(r, m, cxp, y + 0.5F, czp, 0.8F, 0.8F, 0.8F, light, MRaster.CULL);
+        } else if (hotOne) {
+            // горячая подушка над головой: подпрыгивает, мигает, искрит
+            float k = Math.max(0, Math.min(1, g.hotT / g.hotMax));
+            float rate = 5 + (1 - k) * 20;
+            float glow = 1.0F + 0.45F * (0.5F + 0.5F * (float) Math.sin(t * rate));
+            float bob = (float) Math.abs(Math.sin(t * (4 + (1 - k) * 6))) * 0.08F;
+            MMesh.rotYXZ(m, p.yaw + t * 1.5F, 0.15F * (float) Math.sin(t * rate * 0.5F), 0);
+            hotPillow.draw(r, m, p.b.x, y + 1.18F + bob, p.b.z, 1.0F, 1.0F, 1.0F, glow, MRaster.CULL);
+            for (int k2 = 0; k2 < 4; k2++) {
+                float a = t * 9 + k2 * 1.57F;
+                float up = (t * 2.2F + k2 * 0.25F) % 1.0F;
+                dot(p.b.x + (float) Math.cos(a) * 0.08F, y + 1.42F + bob + up * 0.3F, p.b.z + (float) Math.sin(a) * 0.08F, 0.025F + (1 - up) * 0.02F,
+                        (k2 & 1) == 0 ? 0xFFE060 : 0xFF7A30, rx, rz);
+            }
         }
         // имя и реплика
         boolean darkNow = g.blackoutT > 0 || g.mode == MysteryGame.M_DARK && g.phase != MysteryGame.END && !viewerSpirit;
@@ -867,6 +946,9 @@ final class MysteryView {
             tg.bubble = p.emote >= 0 ? Tr.t(MysteryGame.EMOTES[Math.min(3, p.emote)]) : null;
             if (p.sneezeT > 0 && p.alive) {
                 tg.bubble = Tr.t("Апчхи!");
+            } else if (g.mode == MysteryGame.M_HIDE && p.role == MysteryGame.KILLER && g.counting() && p.alive) {
+                int left = (int) Math.ceil(g.phase == MysteryGame.ROLES ? MysteryGame.HIDE_TIME : MysteryGame.HIDE_TIME - g.time);
+                tg.bubble = Tr.t("Считаю: ") + Math.max(1, left);
             } else if (lastChat[i] != null) {
                 tg.bubble = lastChat[i];
                 tg.chat = true;
@@ -1180,7 +1262,7 @@ final class MysteryView {
         float hy = ey + o[1];
         float hz = ez + o[2];
         MRig.tint = 1.0F;
-        if (my.inBox) {
+        if (my.inBox || my.prop > 0) {
             return;
         }
         if ((my.held == MysteryGame.I_BANANA || my.held == MysteryGame.I_FISH) && !(my.role == MysteryGame.KILLER && my.pillow) && !my.gun && !my.oneShot) {
@@ -1192,6 +1274,14 @@ final class MysteryView {
         if (my.gun || my.oneShot) {
             paw.draw(r, m, hx, hy - 0.018F, hz - 0.0F, 0.28F, 0.28F, 0.28F, light, MRaster.CULL);
             (my.gun ? gun : smallGun).draw(r, m, hx, hy + 0.006F, hz, 0.26F, 0.26F, 0.26F, light * 1.05F, MRaster.CULL);
+        } else if (g.mode == MysteryGame.M_HOT && g.players[g.hot < 0 ? 0 : g.hot] == my && g.hot >= 0) {
+            // горячая подушка в лапах: мигает тем чаще, чем ближе взрыв
+            float k = Math.max(0, Math.min(1, g.hotT / g.hotMax));
+            float glow = 1.0F + 0.4F * (0.5F + 0.5F * (float) Math.sin(t * (5 + (1 - k) * 20)));
+            float shake = (1 - k) * 0.01F * (float) Math.sin(t * 40);
+            paw.draw(r, m, hx, hy - 0.02F, hz, 0.28F, 0.28F, 0.28F, light, MRaster.CULL);
+            MMesh.rotYXZ(m, yaw - 0.5F - swing * 1.2F, pitch - 0.35F - swing * 0.8F, 0.6F + swing * 0.5F + shake * 8);
+            hotPillow.draw(r, m, hx + shake, hy + 0.015F, hz, 0.15F, 0.15F, 0.15F, glow, MRaster.CULL);
         } else if (hasPillow) {
             paw.draw(r, m, hx, hy - 0.02F, hz, 0.28F, 0.28F, 0.28F, light, MRaster.CULL);
             MMesh.rotYXZ(m, yaw - 0.5F - swing * 1.2F, pitch - 0.35F - swing * 0.8F, 0.6F + swing * 0.5F);

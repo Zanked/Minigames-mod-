@@ -776,5 +776,47 @@
         "name": "miniconsole:mystery/eat"
       }
     ]
+  },
+  "mystery.tick": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/tick"
+      }
+    ]
+  },
+  "mystery.pboom": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/pboom"
+      }
+    ]
+  },
+  "mystery.pass": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/pass"
+      }
+    ]
+  },
+  "mystery.found": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/found"
+      }
+    ]
+  },
+  "mystery.beep": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/beep"
+      }
+    ]
+  },
+  "mystery.go": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/go"
+      }
+    ]
   }
 }

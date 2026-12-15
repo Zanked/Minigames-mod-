@@ -736,6 +736,17 @@ final class MysteryMap {
                 l.add(c);
             }
         }
+        // только клетки, куда можно дойти от места появления (уголки за лестничным проёмом и т. п. — мимо)
+        if (!spawns.isEmpty()) {
+            float[] s0 = spawns.get(0);
+            path(idx((int) s0[0], (int) s0[1], (int) s0[2]), c -> false, true);
+            l.removeIf(c -> navDist[c] < 0);
+            for (int c = 0; c < hide.length; c++) {
+                if (hide[c] && navDist[c] < 0 && (kind[c] == FLOOR || kind[c] == GRASS)) {
+                    hide[c] = false;
+                }
+            }
+        }
         coinCells = l.stream().mapToInt(Integer::intValue).toArray();
     }
 

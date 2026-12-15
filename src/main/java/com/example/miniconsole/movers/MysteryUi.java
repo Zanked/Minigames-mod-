@@ -38,6 +38,8 @@ public final class MysteryUi implements MSoft {
     static final int C_DETECTIVE = 0xFF9CC8F0;
     static final int C_KILLER = 0xFFFF7A8A;
     static final int C_SPIRIT = 0xFFCDBDF2;
+    static final int C_FIGHTER = 0xFFF2B05A;
+    static final int C_HOT = 0xFFFF8A3A;
 
     private final MysteryProgress p;
     private final MAudio audio;
@@ -116,7 +118,14 @@ public final class MysteryUi implements MSoft {
     private int heardFx;
     private float mySayCd;
     static final String[] MODE_DESC = {Tr.t("Один злодей, один детектив"), Tr.t("Два злодея-напарника и два детектива"),
-            Tr.t("Все злодеи, кроме одного героя с водомётом"), Tr.t("Темнота: у всех фонарики, а злодей видит как кот"), Tr.t("Все быстрые, а пол скользкий")};
+            Tr.t("Все злодеи, кроме одного героя с водомётом"), Tr.t("Темнота: у всех фонарики, а злодей видит как кот"), Tr.t("Все быстрые, а пол скользкий"),
+            Tr.t("Все против всех, 4 сердечка"), Tr.t("Один ищет, остальные прячутся"), Tr.t("Передай подушку, пока не взорвалась")};
+    /** Режим текущей игры (для названий ролей). */
+    static int modeNow;
+    private float goBanner;
+    static final String[] I_HEART = {".#.#.", "#####", "#####", ".###.", "..#.."};
+    private float tickAcc;
+    private int beepSec = -1;
 
     public MysteryUi(MysteryProgress p, MAudio audio, PartyClient net, String playerName) {
         this.p = p;
@@ -826,6 +835,13 @@ public final class MysteryUi implements MSoft {
     }
 
     /** Звуки с места: мяуканье, шипение, писк уточки, шкурка, коробка — тише издалека и через этаж. */
+    /** Перекличка в прятках слышна далеко (на 35 м), чтобы ищущий мог идти на звук. */
+    private float tauntVol(MysteryGame.Fx f) {
+        float d = (float) Math.sqrt((f.x - view.camX) * (f.x - view.camX) + (f.y - view.camY) * (f.y - view.camY) * 2 + (f.z - view.camZ) * (f.z - view.camZ));
+        float v = Math.max(0, 1 - d / 36.0F);
+        return v * v;
+    }
+
     private void placeSounds() {
         MysteryGame g = game;
         if (g == null) {
@@ -842,7 +858,7 @@ public final class MysteryUi implements MSoft {
             float d = (float) Math.sqrt((f.x - view.camX) * (f.x - view.camX) + (f.y - view.camY) * (f.y - view.camY) * 4 + (f.z - view.camZ) * (f.z - view.camZ));
             float vol = Math.max(0, 1 - d / 20.0F);
             vol *= vol;
-            if (vol < 0.03F) {
+            if (vol < 0.03F && f.type != MysteryGame.X_TAUNT && f.type != MysteryGame.X_BOOM) {
                 continue;
             }
             int who = f.who >= 0 && f.who < MysteryGame.MAX ? f.who : 0;
@@ -860,6 +876,10 @@ public final class MysteryUi implements MSoft {
                 case MysteryGame.X_PURR -> audio.sfx("purr", voice, 0.8F * vol);
                 case MysteryGame.X_EAT -> audio.sfx("eat", 1.0F, 0.8F * vol);
                 case MysteryGame.X_YARN -> audio.sfx("pop", 0.6F, 0.5F * vol);
+                case MysteryGame.X_BOOM -> audio.sfx("pboom", 0.95F + (f.id % 3) * 0.05F, Math.max(0.35F, vol));
+                case MysteryGame.X_PASS -> audio.sfx("pass", 1.0F + (f.id % 4) * 0.05F, Math.max(0.3F, vol) * 0.8F);
+                case MysteryGame.X_FOUND -> audio.sfx("found", 1.0F, Math.max(0.35F, vol));
+                case MysteryGame.X_TAUNT -> audio.sfx("meow" + (1 + (who + g.players[who].fur) % 4), voice, 0.9F * Math.max(vol, tauntVol(f)));
                 default -> {
                 }
             }
@@ -930,6 +950,42 @@ public final class MysteryUi implements MSoft {
         if ((ev & MysteryGame.E_BLACKOUT) != 0) {
             audio.sfx("thunder", 0.6F, 1.0F);
         }
+        if ((ev & MysteryGame.E_GO) != 0) {
+            audio.sfx("go", 1.0F, 0.9F);
+            goBanner = 3.0F;
+        }
+        if ((ev & MysteryGame.E_HOT) != 0) {
+            audio.sfx("pass", 0.7F, 0.8F);
+        }
+    }
+
+    /** Тиканье горячей подушки (чем меньше осталось, тем чаще) и писк счёта в прятках. */
+    private void partySounds(float dt) {
+        MysteryGame g = game;
+        if (g == null || g.phase != MysteryGame.PLAY) {
+            tickAcc = 0;
+            beepSec = -1;
+            return;
+        }
+        if (g.mode == MysteryGame.M_HOT && g.hot >= 0 && g.hot < MysteryGame.MAX) {
+            float k = Math.max(0, Math.min(1, g.hotT / g.hotMax));
+            float interval = 0.14F + 0.75F * k;
+            tickAcc += dt;
+            if (tickAcc >= interval) {
+                tickAcc = 0;
+                MysteryGame.Player h = g.players[g.hot];
+                float d = (float) Math.hypot(h.b.x - view.camX, h.b.z - view.camZ) + Math.abs(h.b.y - view.camY) * 2;
+                float vol = g.hot == me ? 0.9F : Math.max(0.12F, 0.7F * (1 - d / 25.0F));
+                audio.sfx("tick", k < 0.3F ? 1.25F : 1.0F, vol);
+            }
+        }
+        if (g.mode == MysteryGame.M_HIDE && g.counting()) {
+            int sec = (int) Math.ceil(MysteryGame.HIDE_TIME - g.time);
+            if (sec != beepSec && sec <= 5 && sec > 0) {
+                audio.sfx("beep", sec == 1 ? 1.3F : 1.0F, g.players[me].role == MysteryGame.KILLER ? 0.7F : 0.35F);
+            }
+            beepSec = sec;
+        }
     }
 
     private void say(String s, int col) {
@@ -985,7 +1041,7 @@ public final class MysteryUi implements MSoft {
         }
         p.chests = Math.min(99, p.chests + chestsGain);
         p.matches++;
-        p.knocks += mine.role == MysteryGame.KILLER ? mine.kills : 0;
+        p.knocks += mine.role == MysteryGame.KILLER && !g.party() ? mine.kills : 0;
         p.coins += mine.coinsTotal;
         serverNote = "";
         if (won) {
@@ -993,7 +1049,7 @@ public final class MysteryUi implements MSoft {
             if (online) {
                 p.onlineWins++;
             }
-            if (mine.role == MysteryGame.KILLER) {
+            if (mine.role == MysteryGame.KILLER && !g.party()) {
                 p.killerWins++;
                 if (net != null && p.killerWins > p.sentKiller) {
                     p.sentKiller = p.killerWins;
@@ -1067,6 +1123,7 @@ public final class MysteryUi implements MSoft {
             c.fill(0, 0, W, H, 0xFF100C1C);
             w.centeredS(Tr.t("Подключаемся к особняку..."), W / 2, H / 2 - 4, W - 10, KWid.WHITE);
         }
+        modeNow = shown != null ? shown.mode : MysteryGame.M_CLASSIC;
         if (game != null && ready && (screen == PLAY || screen == PAUSE || screen == END)) {
             overlays(c);
             if (screen == PLAY) {
@@ -1228,7 +1285,11 @@ public final class MysteryUi implements MSoft {
         String[] counts = {"4", "5", "6", "7", "8"};
         p.players = row(c, x, yy, pw, Tr.t("Котиков"), counts, p.players - 4) + 4;
         yy += 17;
-        w.centered(Tr.t("Ты и боты; одному из вас достанется подушка"), W / 2, yy, pw - 10, KWid.MUTED);
+        String sub = p.mode == MysteryGame.M_FIGHT ? Tr.t("Ты и боты; подушки достанутся всем!")
+                : p.mode == MysteryGame.M_HIDE ? Tr.t("Ты и боты; кто-то будет искать, остальные прятаться")
+                : p.mode == MysteryGame.M_HOT ? Tr.t("Ты и боты; горячую подушку передают по кругу")
+                : Tr.t("Ты и боты; одному из вас достанется подушка");
+        w.centered(sub, W / 2, yy, pw - 10, KWid.MUTED);
         yy += 12;
         p.level = row(c, x, yy, pw, Tr.t("Боты"), LEVELS, p.level);
         yy += 17;
@@ -1309,7 +1370,10 @@ public final class MysteryUi implements MSoft {
                 Tr.t("После выбивания у злодея 5 секунд перезарядки, а из-за аллергии на перья он вскоре чихнёт — прислушивайся!"),
                 Tr.t("Кошачья мята заставляет танцевать, клубок укатывается от пинка, рыбка (E) ускоряет. Боты за ними бегают."),
                 Tr.t("Режимы: два злодея, последний герой, ночь без света, тараканьи бега."),
-                Tr.t("Остров с маяком: прилив заливает пляж — там скользко и медленно. Луч маяка выдаёт всех, на кого упал.")};
+                Tr.t("Остров с маяком: прилив заливает пляж — там скользко и медленно. Луч маяка выдаёт всех, на кого упал."),
+                Tr.t("Подушечная битва: все против всех, у каждого 4 сердечка, рыбка лечит. Последний на ногах — чемпион."),
+                Tr.t("Прятки: ищущий считает до 20. Прячься в шторах, кустах, коробке или нажми E и стань вазой. Найденные ищут вместе с ним."),
+                Tr.t("Горячая подушка: она тикает всё чаще. Передай её касанием или ЛКМ, пока не взорвалась у тебя!")};
         int y = 31;
         int limit = 25 + ph - 24;
         helpPage = Math.max(0, Math.min(lines.length - 1, helpPage));
@@ -1446,6 +1510,18 @@ public final class MysteryUi implements MSoft {
 
     // ------------------------------------------------------------------ игра
     static String roleName(int role) {
+        if (modeNow == MysteryGame.M_FIGHT && role == MysteryGame.KILLER) {
+            return Tr.t("Боец");
+        }
+        if (modeNow == MysteryGame.M_HIDE && role == MysteryGame.KILLER) {
+            return Tr.t("Ищущий");
+        }
+        if (modeNow == MysteryGame.M_HIDE && role == MysteryGame.INNOCENT) {
+            return Tr.t("Прячется");
+        }
+        if (modeNow == MysteryGame.M_HOT && role == MysteryGame.INNOCENT) {
+            return Tr.t("Игрок");
+        }
         return switch (role) {
             case MysteryGame.KILLER -> Tr.t("Злодей");
             case MysteryGame.DETECTIVE -> Tr.t("Детектив");
@@ -1455,6 +1531,9 @@ public final class MysteryUi implements MSoft {
     }
 
     static int roleColor(int role) {
+        if (modeNow == MysteryGame.M_FIGHT && role == MysteryGame.KILLER) {
+            return C_FIGHTER;
+        }
         return switch (role) {
             case MysteryGame.KILLER -> C_KILLER;
             case MysteryGame.DETECTIVE -> C_DETECTIVE;
@@ -1467,6 +1546,12 @@ public final class MysteryUi implements MSoft {
         MysteryGame.Player pl = game.players[i];
         String n = pl.name == null || pl.name.isEmpty() ? Tr.t("Котик") + " " + (i + 1) : pl.name;
         return pl.level > 0 && !pl.bot ? n + " [" + pl.level + "]" : n;
+    }
+
+    /** Прятки: я ищущий и ещё считаю — экран тёмный, ничего не видно. */
+    private boolean blind() {
+        MysteryGame g = game;
+        return g != null && g.mode == MysteryGame.M_HIDE && g.counting() && g.players[me].alive && g.players[me].role == MysteryGame.KILLER;
     }
 
     /** Затемнение, вспышка молнии, красная рамка охоты. */
@@ -1489,6 +1574,32 @@ public final class MysteryUi implements MSoft {
             c.fill(W - 3, 3, 3, H - 6, col);
         }
         MysteryGame.Player my = g.players[me];
+        // горячая подушка в лапах: красная пульсирующая рамка
+        if (g.mode == MysteryGame.M_HOT && g.hot == me && my.alive && g.phase == MysteryGame.PLAY) {
+            float k = Math.max(0, Math.min(1, g.hotT / g.hotMax));
+            float pulse = 0.5F + 0.5F * (float) Math.sin(t * (6 + (1 - k) * 18));
+            int a = (int) (0x14 + pulse * (0x24 + (1 - k) * 0x40));
+            int band = Math.max(3, Math.min(W, H) / 20);
+            for (int q = 0; q < 2; q++) {
+                int aa = a * (2 - q) / 2;
+                int b = band * (q + 1) / 2;
+                int col = (aa << 24) | 0xFF4A1A;
+                c.fill(0, 0, W, b, col);
+                c.fill(0, H - b, W, b, col);
+                c.fill(0, b, b, H - 2 * b, col);
+                c.fill(W - b, b, b, H - 2 * b, col);
+            }
+        }
+        // прятки: ищущий считает с закрытыми глазами
+        if (blind()) {
+            c.fill(0, 0, W, H, 0xF4100C18);
+            int left = (int) Math.ceil(g.phase == MysteryGame.ROLES ? MysteryGame.HIDE_TIME : MysteryGame.HIDE_TIME - g.time);
+            if (g.phase == MysteryGame.PLAY) {
+                w.logo(String.valueOf(Math.max(1, left)), Math.round(H * 0.36F), 3.5F, KWid.BUTTER);
+                w.centeredS(Tr.t("Ты считаешь с закрытыми глазами. Котики прячутся!"), W / 2, Math.round(H * 0.36F) + 40, W - 16, KWid.WHITE);
+            }
+            return;
+        }
         // в укрытии: по краям экрана листья / ткань штор / шарики
         if (my.alive && g.onHideSpot(my)) {
             int hc = MysteryMap.idx(my.b.lvl, (int) Math.floor(my.b.x), (int) Math.floor(my.b.z));
@@ -1544,12 +1655,14 @@ public final class MysteryUi implements MSoft {
         int H = c.h();
         MysteryGame.Player my = g.players[me];
         int role = my.role;
-        boolean seeRoles = my.spirit || !my.alive || g.phase == MysteryGame.END;
+        boolean seeRoles = my.spirit || !my.alive || g.phase == MysteryGame.END || g.party();
+        boolean hotMe = g.mode == MysteryGame.M_HOT && g.hot == me;
+        partySounds(dt);
         // ---- прицел
         int cx = W / 2;
         int cy = H / 2;
-        if (my.alive && g.phase != MysteryGame.END) {
-            boolean armed = my.armed() || role == MysteryGame.KILLER && my.pillow;
+        if (my.alive && g.phase != MysteryGame.END && !blind()) {
+            boolean armed = my.armed() || role == MysteryGame.KILLER && my.pillow || hotMe;
             int cc = view.aimed >= 0 && armed ? 0xFFFF8A8A : 0xDDFFFFFF;
             c.fill(cx - 4, cy, 3, 1, cc);
             c.fill(cx + 2, cy, 3, 1, cc);
@@ -1557,7 +1670,8 @@ public final class MysteryUi implements MSoft {
             c.fill(cx, cy + 2, 1, 3, cc);
             // перезарядка — колечко вокруг прицела (заполняется по часовой)
             float gunMax = g.mode == MysteryGame.M_SURVIVOR ? 1.15F : g.mode == MysteryGame.M_RACE ? MysteryGame.GUN_CD * 1.2F : MysteryGame.GUN_CD;
-            float cd = role == MysteryGame.KILLER ? (g.truce() ? 1 : my.atkCd / Math.max(0.05F, my.atkMax)) : my.armed() ? my.gunCd / gunMax : 0;
+            float cd = role == MysteryGame.KILLER ? (g.truce() ? 1 : my.atkCd / Math.max(0.05F, my.atkMax)) : my.armed() ? my.gunCd / gunMax
+                    : hotMe ? my.atkCd / Math.max(0.05F, my.atkMax) : 0;
             cd = Math.max(0, Math.min(1, cd));
             if (cd > 0) {
                 int dots = 16;
@@ -1578,19 +1692,36 @@ public final class MysteryUi implements MSoft {
         c.text(c.ell(rn, rw - 8), 8, 7, rc);
         int left = (int) Math.ceil(g.timeLeft());
         String clock = left / 60 + ":" + (left % 60 < 10 ? "0" : "") + left % 60;
-        int tw = c.tw(clock) + 12;
-        w.pill(cx - tw / 2, 4, tw, 13);
-        c.text(clock, cx - c.tw(clock) / 2, 7, g.hunt ? KWid.RED : KWid.WHITE);
+        if (g.mode == MysteryGame.M_HOT) {
+            // вместо часов — у кого подушка и сколько ей до взрыва
+            boolean has = g.hot >= 0 && g.hot < MysteryGame.MAX && g.players[g.hot].here;
+            clock = has ? (hotMe ? Tr.t("Подушка у тебя!") : Tr.t("Подушка: ") + nameOf(g.hot)) : Tr.t("Новая подушка...");
+            clock = c.ell(clock, Math.max(60, W / 3));
+            int tw = c.tw(clock) + 12;
+            w.pill(cx - tw / 2, 4, tw, 13);
+            float k = has ? Math.max(0, Math.min(1, g.hotT / g.hotMax)) : 0;
+            boolean blink = k < 0.3F && ((int) (t * 6) & 1) == 0;
+            c.text(clock, cx - c.tw(clock) / 2, 7, hotMe || blink ? C_HOT : KWid.WHITE);
+            if (has) {
+                w.bar(cx - tw / 2, 18, tw, 2, k, k < 0.3F ? KWid.RED : C_HOT);
+            }
+        } else {
+            int tw = c.tw(clock) + 12;
+            w.pill(cx - tw / 2, 4, tw, 13);
+            c.text(clock, cx - c.tw(clock) / 2, 7, g.hunt ? KWid.RED : KWid.WHITE);
+        }
         int room = g.map.roomAt(my.spirit ? my.b.lvl : my.b.lvl, my.b.x, my.b.z);
-        if (room >= 0 && (my.alive || my.spirit)) {
+        if (room >= 0 && (my.alive || my.spirit) && !blind()) {
             String rname = c.ell(Tr.t(g.map.roomName(room)), Math.min(150, W / 3));
-            c.shade(rname, cx - c.tw(rname) / 2, 20, 0xFFE8E0F8);
+            c.shade(rname, cx - c.tw(rname) / 2, g.mode == MysteryGame.M_HOT ? 22 : 20, 0xFFE8E0F8);
         }
         int alive = 0;
+        int hiders = 0;
         for (MysteryGame.Player q : g.players) {
             alive += q.here && q.alive ? 1 : 0;
+            hiders += q.here && q.alive && q.role != MysteryGame.KILLER ? 1 : 0;
         }
-        String al = Tr.t("Котиков: ") + alive;
+        String al = g.mode == MysteryGame.M_HIDE ? Tr.t("Прячутся: ") + hiders : Tr.t("Котиков: ") + alive;
         int aw = Math.min(W / 3, c.tw(al) + 10);
         w.pill(W - aw - 4, 4, aw, 13);
         c.text(c.ell(al, aw - 8), W - aw, 7, KWid.WHITE);
@@ -1601,7 +1732,7 @@ public final class MysteryUi implements MSoft {
         // ---- лента событий (справа, под счётчиком; не ниже баннера охоты)
         occ.clear();
         int fy = 34;
-        int feedLimit = Math.round(H * 0.42F) - 32;
+        int feedLimit = Math.round(H * 0.42F) - 32;   // лента не залезает на баннеры охоты, «Ищу!» и конца
         for (int k = g.feed.size() - 1; k >= 0 && fy + 11 <= feedLimit && g.phase != MysteryGame.END; k--) {
             MysteryGame.Feed f = g.feed.get(k);
             String s = feedText(f);
@@ -1621,7 +1752,7 @@ public final class MysteryUi implements MSoft {
         // занятые места: верхняя полоса, низ, баннеры
         occ.add(new int[]{0, 0, W, 31});
         occ.add(new int[]{0, H - 64, W, 64});
-        if (huntBanner > 0 || g.phase == MysteryGame.END) {
+        if (huntBanner > 0 || goBanner > 0 || g.phase == MysteryGame.END) {
             occ.add(new int[]{0, Math.round(H * 0.42F) - 30, W, 44});
         }
         if (g.phase == MysteryGame.ROLES) {
@@ -1631,6 +1762,9 @@ public final class MysteryUi implements MSoft {
         // ---- подписи над котиками (ближние первыми, без наложений)
         view.tags.sort((x1, x2) -> Float.compare(x1.dist, x2.dist));
         for (MysteryView.Tag tg : view.tags) {
+            if (blind()) {
+                break;   // ищущий с закрытыми глазами никого не видит
+            }
             MysteryGame.Player q = g.players[tg.who];
             int sx = Math.round(tg.x * W);
             int sy = Math.round(tg.y * H);
@@ -1653,19 +1787,27 @@ public final class MysteryUi implements MSoft {
             if (q.spirit) {
                 col = C_SPIRIT;
             }
+            if (g.mode == MysteryGame.M_HOT && g.hot == tg.who && q.alive) {
+                col = C_HOT;   // у кого горячая подушка — видно издалека
+            }
             if (tg.dist > 12) {
                 name = c.ell(name, 60);   // далеко — имя покороче
             }
             int nw = c.tw(name);
             // ник: цветная метка (как шарфик и цвет в чате) + имя
             int shown = tg.shownAs >= 0 && tg.shownAs < MysteryGame.MAX ? tg.shownAs : tg.who;
-            int[] nr = {sx - nw / 2 - 7, sy - 10, nw + 10, 10};
+            int hearts = g.mode == MysteryGame.M_FIGHT && q.alive && !q.spirit ? Math.min(MysteryGame.FIGHT_LIVES, q.lives) : 0;
+            int[] nr = {sx - nw / 2 - 7, sy - 10, nw + 10 + (hearts > 0 ? hearts * 4 + 2 : 0), 10};
             nr[0] = Math.max(1, Math.min(W - nr[2] - 1, nr[0]));
             if (free(nr)) {
                 occ.add(nr);
                 w.pill(nr[0], nr[1], nr[2], nr[3]);
                 c.fill(nr[0] + 2, nr[1] + 2, 5, 6, COLORS[shown % COLORS.length]);
                 c.text(name, nr[0] + 8, sy - 9, col);
+                for (int h = 0; h < hearts; h++) {
+                    int hx = nr[0] + 8 + nw + 2 + h * 4;
+                    c.fill(hx, sy - 7, 3, 3, q.invulT > 0 && ((int) (t * 8) & 1) == 0 ? 0xFFFFFFFF : 0xFFFF5A6A);
+                }
             }
             if (tg.bubble != null) {
                 String b = tg.bubble;
@@ -1696,7 +1838,34 @@ public final class MysteryUi implements MSoft {
         }
         // ---- низ слева: монетки
         int by = H - 18;
-        if (my.alive) {
+        if (my.alive && g.party()) {
+            String info = "";
+            int ic = KWid.WHITE;
+            if (g.mode == MysteryGame.M_FIGHT) {
+                info = Tr.t("Сердечки:");
+                ic = 0xFFFF8A9A;
+            } else if (g.mode == MysteryGame.M_HIDE && role == MysteryGame.KILLER) {
+                info = Tr.t("Нашёл: ") + my.kills;
+                ic = C_KILLER;
+            } else if (g.mode == MysteryGame.M_HIDE && !g.counting()) {
+                info = Tr.t("Перекличка через ") + (int) Math.ceil(Math.max(0, g.meowIn));
+                ic = C_INNOCENT;
+            } else if (g.mode == MysteryGame.M_HOT) {
+                info = Tr.t("Передач: ") + my.stars;
+            }
+            if (!info.isEmpty()) {
+                int hearts = g.mode == MysteryGame.M_FIGHT ? MysteryGame.FIGHT_LIVES : 0;
+                int iw = Math.min(W / 3, c.tw(info) + 10 + hearts * 7);
+                w.pill(4, by, iw, 14);
+                c.text(c.ell(info, iw - 8 - hearts * 7), 8, by + 3, ic);
+                for (int h = 0; h < hearts; h++) {
+                    int hx = 8 + c.tw(info) + 3 + h * 7;
+                    if (hx + 5 <= 4 + iw) {
+                        w.icon(I_HEART, hx, by + 4, h < my.lives ? 0xFFFF5A6A : 0x55FFFFFF);
+                    }
+                }
+            }
+        } else if (my.alive) {
             String coins;
             float prog;
             if (role == MysteryGame.KILLER) {
@@ -1725,9 +1894,16 @@ public final class MysteryUi implements MSoft {
         }
         // ---- низ справа: что в лапах
         String held = "";
-        if (my.alive) {
+        if (my.alive && g.mode == MysteryGame.M_HOT) {
+            held = hotMe ? Tr.t("ЛКМ или касание — передать подушку") : Tr.t("Не дай себя догнать!");
+            if (my.held == MysteryGame.I_BANANA) {
+                held = Tr.t("Q: бросить банан") + " · " + held;
+            }
+        } else if (my.alive && g.mode == MysteryGame.M_HIDE && role != MysteryGame.KILLER) {
+            held = my.prop > 0 ? Tr.t("E — снова стать котиком") : my.inBox ? Tr.t("Ты в коробке") : Tr.t("E — превратиться в предмет");
+        } else if (my.alive) {
             if (role == MysteryGame.KILLER) {
-                String a = g.truce() ? Tr.t("Подушка через ") + fmt((g.mode == MysteryGame.M_SURVIVOR ? 8 : MysteryGame.KILLER_START) - g.time)
+                String a = g.truce() ? (g.mode == MysteryGame.M_HIDE ? Tr.t("Считаешь... ") : Tr.t("Подушка через ")) + fmt(g.truceEnd() - g.time)
                         : my.pillow ? (my.atkCd > 0 ? Tr.t("Перезарядка ") + fmt(my.atkCd) : Tr.t("ЛКМ: удар подушкой"))
                         : Tr.t("Подушка улетела, скоро вернётся");
                 String b = my.held == MysteryGame.I_BANANA ? Tr.t("Q: банан") : my.held == MysteryGame.I_FISH ? Tr.t("Q: рыбка")
@@ -1765,6 +1941,9 @@ public final class MysteryUi implements MSoft {
         } else if (my.spirit) {
             hint = Tr.t("Ты дух: пробел/Shift — вверх/вниз, E — дунуть перьями");
             hc = C_SPIRIT;
+        } else if (!my.alive && my.cause == MysteryGame.C_BOOM) {
+            hint = Tr.t("БАБАХ! Подушка взорвалась у тебя в лапах!");
+            hc = C_HOT;
         } else if (!my.alive) {
             hint = my.cause == MysteryGame.C_OOPS ? Tr.t("Облил невинного — промок сам!")
                     : my.cause == MysteryGame.C_WATER ? Tr.t("Тебя облили водой!") : Tr.t("Бум! Тебя выбили подушкой!");
@@ -1772,13 +1951,22 @@ public final class MysteryUi implements MSoft {
         } else if (my.catnipT > 0) {
             hint = Tr.t("Кошачья мята! Танцуешь и не можешь остановиться");
             hc = 0xFFB8F0A8;
+        } else if (hotMe && g.phase == MysteryGame.PLAY) {
+            hint = Tr.t("У ТЕБЯ ГОРЯЧАЯ ПОДУШКА! Догони кого-нибудь!");
+            hc = KWid.WHITE;
+        } else if (g.mode == MysteryGame.M_HIDE && role != MysteryGame.KILLER && g.counting() && g.phase == MysteryGame.PLAY) {
+            hint = Tr.t("Прячься! Ищущий откроет глаза через ") + (int) Math.ceil(MysteryGame.HIDE_TIME - g.time);
+            hc = C_INNOCENT;
+        } else if (my.prop > 0) {
+            hint = my.hidden ? Tr.t("Замри — и тебя не отличить от мебели!") : Tr.t("Предмет шевелится — это подозрительно!");
+            hc = 0xFFE0C890;
         } else if (my.inBox) {
             hint = Tr.t("Ты коробка. Ползи тихо! E — вылезти, ЛКМ — выскочить");
             hc = 0xFFE0C890;
         } else if (my.disguise >= 0 && my.disguise < MysteryGame.MAX) {
             hint = Tr.t("Ты в облике: ") + nameOf(my.disguise) + Tr.t(". Удар сбросит маскировку");
             hc = C_KILLER;
-        } else if (role == MysteryGame.KILLER && g.phase == MysteryGame.PLAY && g.bodyNear(my) >= 0) {
+        } else if (role == MysteryGame.KILLER && g.phase == MysteryGame.PLAY && !g.party() && g.bodyNear(my) >= 0) {
             hint = Tr.t("E — надеть шапку ") + nameOf(g.bodyNear(my)) + Tr.t(" и притвориться");
             hc = C_KILLER;
         } else if (g.secretNear(my) >= 0) {
@@ -1808,6 +1996,12 @@ public final class MysteryUi implements MSoft {
                 w.centeredS(toast, cx, H - 46, W - 16, toastCol);
             }
         }
+        if (goBanner > 0 && g.phase == MysteryGame.PLAY) {
+            goBanner -= dt;
+            int hy = Math.round(H * 0.42F) - 28;
+            w.logo(Tr.t("ИЩУ!"), hy, 2.5F, KWid.BUTTER);
+            w.centeredS(Tr.t("Кто не спрятался — я не виноват!"), cx, hy + 26, W - 16, KWid.WHITE);
+        }
         if (huntBanner > 0 && g.phase == MysteryGame.PLAY) {
             huntBanner -= dt;
             int hy = Math.round(H * 0.42F) - 28;
@@ -1822,7 +2016,7 @@ public final class MysteryUi implements MSoft {
             w.centeredS(Tr.t("Раздаём роли..."), cx, H / 3, W - 16, KWid.WHITE);
         }
         if (g.phase == MysteryGame.END) {
-            String s = g.winner == MysteryGame.W_KILLER ? Tr.t("Злодей победил!") : Tr.t("Невинные победили!");
+            String s = winTitle(g);
             w.logo(s, Math.round(H * 0.42F) - 28, 2.5F, g.won(me) ? KWid.BUTTER : KWid.WHITE);
         }
         // реакция на свою смерть/подбор
@@ -1917,7 +2111,7 @@ public final class MysteryUi implements MSoft {
         int W = c.w();
         int H = c.h();
         MysteryGame.Player my = g.players[me];
-        boolean seeRoles = my.spirit || !my.alive || g.phase == MysteryGame.END;
+        boolean seeRoles = my.spirit || !my.alive || g.phase == MysteryGame.END || g.party();
         int n = g.count();
         int rowH = 11;
         int pw = Math.min(220, W - 16);
@@ -1941,8 +2135,9 @@ public final class MysteryUi implements MSoft {
                 c.fill(x + 3, yy - 1, pw - 6, rowH, 0x40B08AE8);
             }
             c.fill(x + 8, yy + (rowH - 7) / 2, 7, 7, COLORS[i % COLORS.length]);
-            String st = q.spirit || !q.alive ? Tr.t("выбит") : Tr.t("в игре");
-            if (seeRoles && q.role != MysteryGame.UNKNOWN) {
+            String st = q.spirit || !q.alive ? Tr.t("выбит") : g.mode == MysteryGame.M_FIGHT ? Tr.t("сердечек: ") + q.lives
+                    : g.mode == MysteryGame.M_HOT && g.hot == i ? Tr.t("с подушкой!") : Tr.t("в игре");
+            if (seeRoles && q.role != MysteryGame.UNKNOWN && g.mode != MysteryGame.M_HOT) {
                 st = roleName(q.role) + " · " + st;
             }
             int sw = Math.min(pw / 2 - 10, c.tw(st));
@@ -2013,7 +2208,11 @@ public final class MysteryUi implements MSoft {
         c.fill(x + 3, y + 3, pw - 6, 4, col);
         String title = Tr.t("Ты — ") + roleName(role).toUpperCase(java.util.Locale.ROOT);
         w.centered(title, W / 2, y + 11, pw - 12, KWid.mul(col, 0.6F));
-        String desc = switch (role) {
+        String desc = g.mode == MysteryGame.M_FIGHT ? Tr.t("Все против всех! 4 сердечка, рыбка лечит. Последний на ногах — чемпион.")
+                : g.mode == MysteryGame.M_HIDE && role == MysteryGame.KILLER ? Tr.t("Считай до 20, потом найди всех. Найденные ищут вместе с тобой!")
+                : g.mode == MysteryGame.M_HIDE ? Tr.t("Спрячься за 20 секунд! Шторы, кусты, коробка или E — стать вазой.")
+                : g.mode == MysteryGame.M_HOT ? Tr.t("Подушка вот-вот взорвётся! Передай её касанием или ЛКМ.")
+                : switch (role) {
             case MysteryGame.KILLER -> g.mode == MysteryGame.M_SURVIVOR ? Tr.t("Вы все злодеи! Догоните героя с водомётом.")
                     : Tr.t("Выбей всех подушкой и не попадись под струю водомёта.");
             case MysteryGame.DETECTIVE -> g.mode == MysteryGame.M_SURVIVOR ? Tr.t("Ты один против всех. Облей каждого и продержись!")
@@ -2028,7 +2227,19 @@ public final class MysteryUi implements MSoft {
             }
         }
         w.para(desc, x + 10, y + 25, pw - 20, 2, KWid.INK, false);
-        w.centered(Tr.t("Свет включат через ") + (int) Math.ceil(left), W / 2, y + ph - 14, pw - 12, KWid.MUTED);
+        w.centered((g.party() ? Tr.t("Начинаем через ") : Tr.t("Свет включат через ")) + (int) Math.ceil(left), W / 2, y + ph - 14, pw - 12, KWid.MUTED);
+    }
+
+    /** Крупная надпись в конце раунда. */
+    private String winTitle(MysteryGame g) {
+        if (g.winner == MysteryGame.W_SOLO) {
+            return g.champ >= 0 && g.champ < MysteryGame.MAX ? (g.champ == me ? Tr.t("Ты чемпион!") : Tr.t("Чемпион: ") + nameOf(g.champ))
+                    : Tr.t("Время вышло!");
+        }
+        if (g.mode == MysteryGame.M_HIDE) {
+            return g.winner == MysteryGame.W_KILLER ? Tr.t("Всех нашли!") : Tr.t("Прячущиеся победили!");
+        }
+        return g.winner == MysteryGame.W_KILLER ? Tr.t("Злодей победил!") : Tr.t("Невинные победили!");
     }
 
     private String feedText(MysteryGame.Feed f) {
@@ -2049,6 +2260,10 @@ public final class MysteryUi implements MSoft {
             case MysteryGame.F_TIDE -> Tr.t("Прилив! Пляж заливает водой");
             case MysteryGame.F_PEEL -> a + Tr.t(" поскользнулся на банане!");
             case MysteryGame.F_DISGUISE -> game.players[me].alive && g.phase == MysteryGame.PLAY ? "" : a + Tr.t(" переоделся в ") + b;
+            case MysteryGame.F_FOUND -> b.isEmpty() ? a + Tr.t(" найден!") : b + Tr.t(" нашёл ") + a + "!";
+            case MysteryGame.F_BOOM -> Tr.t("БАБАХ! ") + a + Tr.t(" взорвался перьями");
+            case MysteryGame.F_HOT -> Tr.t("Горячая подушка у ") + a + "!";
+            case MysteryGame.F_TAUNT -> Tr.t("Перекличка: все спрятавшиеся мяукают!");
             default -> "";
         };
     }
@@ -2056,6 +2271,9 @@ public final class MysteryUi implements MSoft {
     private static int feedColor(MysteryGame.Feed f) {
         return switch (f.type) {
             case MysteryGame.F_KNOCK, MysteryGame.F_HUNT -> KWid.RED;
+            case MysteryGame.F_BOOM, MysteryGame.F_HOT -> C_HOT;
+            case MysteryGame.F_FOUND -> C_KILLER;
+            case MysteryGame.F_TAUNT -> C_INNOCENT;
             case MysteryGame.F_SOAKED, MysteryGame.F_GUN_PICK, MysteryGame.F_COIN_GUN -> C_DETECTIVE;
             case MysteryGame.F_GUN_DROP -> KWid.BUTTER;
             default -> KWid.WHITE;
@@ -2106,7 +2324,7 @@ public final class MysteryUi implements MSoft {
         }
         c.fill(0, 0, W, H, 0x88181428);
         boolean killerWon = g.winner == MysteryGame.W_KILLER;
-        String title = g.won(me) ? Tr.t("Победа!") : Tr.t("Проигрыш");
+        String title = g.won(me) ? (g.winner == MysteryGame.W_SOLO && g.champ == me ? Tr.t("Чемпион!") : Tr.t("Победа!")) : Tr.t("Проигрыш");
         w.logo(title, 6, 2.6F, g.won(me) ? KWid.BUTTER : KWid.WHITE);
         int ty = 10 + Math.round(9 * KWid.logoK(c, title, 2.6F));
         String why = switch (g.winReason) {
@@ -2115,11 +2333,20 @@ public final class MysteryUi implements MSoft {
             case MysteryGame.R_ALL_OUT -> Tr.t("Злодей выбил всех подушкой");
             default -> Tr.t("Злодей сбежал из особняка");
         };
-        w.centeredS((killerWon ? Tr.t("Злодей победил. ") : Tr.t("Невинные победили. ")) + why, W / 2, ty, W - 12, KWid.WHITE);
+        String line0 = (killerWon ? Tr.t("Злодей победил. ") : Tr.t("Невинные победили. ")) + why;
+        if (g.winner == MysteryGame.W_SOLO) {
+            String who = g.champ >= 0 && g.champ < MysteryGame.MAX ? Tr.t("Чемпион: ") + nameOf(g.champ) + ". " : "";
+            line0 = who + (g.winReason == MysteryGame.R_TIME
+                    ? (g.mode == MysteryGame.M_FIGHT ? Tr.t("Время вышло — побеждает тот, у кого больше сердечек") : Tr.t("Время вышло — победили все уцелевшие"))
+                    : g.mode == MysteryGame.M_FIGHT ? Tr.t("Последний котик на ногах!") : Tr.t("Он один пережил все взрывы!"));
+        } else if (g.mode == MysteryGame.M_HIDE) {
+            line0 = killerWon ? Tr.t("Ищущие нашли всех до одного!") : Tr.t("Время вышло, а кто-то так и не нашёлся!");
+        }
+        w.centeredS(line0, W / 2, ty, W - 12, KWid.WHITE);
         // кто был злодеем и кто герой
         StringBuilder ks = new StringBuilder();
         int kn = 0;
-        for (int i = 0; i < MysteryGame.MAX; i++) {
+        for (int i = 0; i < MysteryGame.MAX && !g.party(); i++) {
             if (g.players[i].here && g.players[i].role == MysteryGame.KILLER) {
                 ks.append(kn++ > 0 ? ", " : "").append(nameOf(i));
             }
@@ -2183,7 +2410,9 @@ public final class MysteryUi implements MSoft {
             c.text(c.ell(nameOf(i), colRole - x - 24), x + 18, yy + (rowH - 9) / 2 + 1, nameCol);
             String rl = q.role == MysteryGame.UNKNOWN ? "?" : roleName(q.role);
             c.text(c.ell(rl, colStat - colRole - 4), colRole, yy + (rowH - 9) / 2 + 1, KWid.mul(roleColor(q.role), 0.65F));
-            String st = q.role == MysteryGame.KILLER ? Tr.t("выбил ") + q.kills : (q.alive ? Tr.t("цел") : Tr.t("выбит"))
+            String st = g.mode == MysteryGame.M_HIDE ? (q.role == MysteryGame.KILLER ? Tr.t("нашёл ") + q.kills : Tr.t("не найден"))
+                    : g.mode == MysteryGame.M_HOT ? (q.alive ? Tr.t("цел") : Tr.t("взорвался"))
+                    : q.role == MysteryGame.KILLER ? Tr.t("выбил ") + q.kills : (q.alive ? Tr.t("цел") : Tr.t("выбит"))
                     + (q.tookGun ? " · " + Tr.t("водомёт") : "");
             st = st + " · ★" + q.stars;
             c.text(c.ell(st, x + pw - colStat - 6), colStat, yy + (rowH - 9) / 2 + 1, KWid.MUTED);
