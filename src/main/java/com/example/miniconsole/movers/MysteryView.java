@@ -10,26 +10,31 @@ import java.util.List;
  * где стоят, подушка и водомёт в лапах, монетки, капли, перья, дождь за окном, вспышки молний.
  */
 final class MysteryView {
-    private static MysteryMap MAP;
-    private static MysteryArt ART;
-    private static MysteryVis VIS;
+    private static final MysteryMap[] MAPS = new MysteryMap[2];
+    static final int MAPS_COUNT = 2;
+    static final String[] MAP_NAMES = {"Особняк", "Остров с маяком"};
 
     /** Особняк (вместе с моделями: по ним строятся контуры мебели для столкновений). */
-    static synchronized MysteryMap map() {
-        if (MAP == null) {
-            MysteryMap m = new MysteryMap();
+    static MysteryMap map() {
+        return map(0);
+    }
+
+    /** Карта по номеру: 0 — особняк, 1 — остров с маяком (строится один раз). */
+    static synchronized MysteryMap map(int id) {
+        id = Math.max(0, Math.min(MAPS.length - 1, id));
+        if (MAPS[id] == null) {
+            MysteryMap m = new MysteryMap(id);
             MysteryArt a = new MysteryArt(m);
             m.setFootprints(a.furnBoxes);
-            VIS = new MysteryVis(m, a);
-            MAP = m;
-            ART = a;
+            m.art = a;
+            m.vis = new MysteryVis(m, a);
+            MAPS[id] = m;
         }
-        return MAP;
+        return MAPS[id];
     }
 
     static MysteryArt art() {
-        map();
-        return ART;
+        return map(0).art;
     }
 
     /** Подпись над котиком: экранные координаты (в долях кадра), имя, цвет, реплика. */
@@ -73,6 +78,7 @@ final class MysteryView {
     int aimed = -1;
     /** Камера (для звуков и подсказок). */
     float camX;
+    private float yawNow;
     float camY;
     float camZ;
     boolean outdoors;
@@ -264,7 +270,7 @@ final class MysteryView {
     void render(MysteryGame g, int me, int w, int h, float dt) {
         t += dt;
         MysteryMap map = g.map;
-        MysteryArt art = art();
+        MysteryArt art = map.art != null ? map.art : art();
         MysteryGame.Player my = me >= 0 ? g.players[me] : TOURIST;
         tags.clear();
         aimed = -1;
@@ -310,20 +316,25 @@ final class MysteryView {
             }
         }
         camX = ex;
+        yawNow = yaw;
         camY = ey;
         camZ = ez;
         int xi = (int) Math.floor(ex);
         int zi = (int) Math.floor(ez);
         boolean inside = MysteryMap.inside(xi, zi);
         int eyeL = Math.max(0, Math.min(MysteryMap.LV - 1, (int) Math.floor(ey / MysteryMap.H) + 1));
-        outdoors = !inside || map.outdoor[MysteryMap.idx(1, xi, zi)] && eyeL == 1 || ey > 2 * MysteryMap.H || my.spirit && !roomy(map, eyeL, xi, zi);
+        if (map.id != 0) {
+            outdoors = !inside || map.outdoor[MysteryMap.idx(eyeL, xi, zi)] || ey > 3 * MysteryMap.H;
+        } else {
+            outdoors = !inside || map.outdoor[MysteryMap.idx(1, xi, zi)] && eyeL == 1 || ey > 2 * MysteryMap.H || my.spirit && !roomy(map, eyeL, xi, zi);
+        }
         // ---- небо, туман, вспышка
         boolean flash = g.flashT > 0 && ((int) (g.flashT * 20) & 1) == 0;
         boolean dark = g.blackoutT > 0;
         boolean night = g.mode == MysteryGame.M_DARK && me >= 0 && g.phase != MysteryGame.END && !my.spirit;
         r.skyTop = flash ? 0x9A9AD8 : 0x0A0A20;
         r.skyMid = flash ? 0xC8C8F0 : 0x1C1A3A;
-        r.fogC = flash ? 0x5A5A80 : dark || night ? 0x020206 : 0x0C0A18;
+        r.fogC = flash ? 0x5A5A80 : dark || night ? 0x020206 : map.id != 0 ? 0x0E1628 : 0x0C0A18;
         r.fogStart = dark ? 2 : night ? 3 : 14;
         r.fogEnd = dark ? 7 : night ? 13 : 32;
         r.far = 34;
@@ -336,10 +347,22 @@ final class MysteryView {
             float ln = (float) Math.sqrt(lx * lx + ly * ly + lz * lz);
             disc(ex + lx / ln * 30, ey + ly / ln * 30, ez + lz / ln * 30, 1.8F, 0xE8E4FF, rx0(yaw), rz0(yaw));
             disc(ex + lx / ln * 29.9F + 0.4F, ey + ly / ln * 29.9F + 0.5F, ez + lz / ln * 29.9F, 0.45F, 0xCFC8EE, rx0(yaw), rz0(yaw));
+            if (map.id != 0) {
+                // звёзды над морем
+                for (int k = 0; k < 46; k++) {
+                    float a = hash(k * 31 + 7) * 6.283F;
+                    float e = 0.12F + hash(k * 17 + 3) * 0.9F;
+                    float sx = (float) (Math.cos(a) * Math.cos(e));
+                    float sz = (float) (Math.sin(a) * Math.cos(e));
+                    float syy = (float) Math.sin(e);
+                    float tw = 0.05F + 0.04F * (float) Math.sin(t * 2 + k);
+                    star(ex + sx * 30, ey + syy * 30, ez + sz * 30, tw, k % 5 == 0 ? 0xFFF0C8 : 0xD8E0FF, rx0(yaw), rz0(yaw));
+                }
+            }
         }
         // ---- особняк
         int eyeCell = inside ? MysteryMap.idx(eyeL, xi, zi) : -1;
-        int[] visTiles = eyeCell >= 0 && !NO_PVS ? VIS.tiles[eyeCell] : null;
+        int[] visTiles = eyeCell >= 0 && !NO_PVS && map.vis != null ? map.vis.tiles[eyeCell] : null;
         boolean all = visTiles == null;
         float far2 = (r.far + 4) * (r.far + 4);
         nVis = 0;
@@ -374,6 +397,9 @@ final class MysteryView {
         }
         if ((outdoors || all) && r.sphere(art.exterior.bx, art.exterior.by, art.exterior.bz, art.exterior.br)) {
             art.exterior.drawStatic(r, MRaster.CULL);
+        }
+        if (map.id != 0) {
+            islandLife(g, map, ex, ey, ez, outdoors || all);
         }
         float rx = (float) Math.cos(yaw);
         float rz = -(float) Math.sin(yaw);
@@ -573,6 +599,21 @@ final class MysteryView {
     private final float[] dv = new float[24];
 
     /** Круглый диск лицом к камере (без тумана). */
+    /** Звёздочка: ромбик из двух треугольников (без тумана). */
+    private void star(float x, float y, float z, float rad, int col, float rx, float rz) {
+        float cr = (col >> 16) & 255;
+        float cg = (col >> 8) & 255;
+        float cb = col & 255;
+        put(0, x - rx * rad, y, z - rz * rad, cr, cg, cb);
+        put(8, x, y + rad, z, cr, cg, cb);
+        put(16, x + rx * rad, y, z + rz * rad, cr, cg, cb);
+        r.tri(dv, 0, MRaster.NOFOG);
+        put(0, x - rx * rad, y, z - rz * rad, cr, cg, cb);
+        put(8, x + rx * rad, y, z + rz * rad, cr, cg, cb);
+        put(16, x, y - rad, z, cr, cg, cb);
+        r.tri(dv, 0, MRaster.NOFOG);
+    }
+
     private void disc(float x, float y, float z, float rad, int col, float rx, float rz) {
         float cr = (col >> 16) & 255;
         float cg = (col >> 8) & 255;
@@ -653,6 +694,9 @@ final class MysteryView {
         }
         if (g.flashT > 0) {
             light = Math.max(light, 1.1F);
+        }
+        if (p.alive && g.inBeam(p.b.lvl, p.b.x, p.b.z)) {
+            light = Math.max(light, 1.6F);   // попал в луч маяка — виден как днём
         }
         if (!p.alive) {
             // выбитый котик: мультяшно улетает кувырком, подпрыгивает и лежит со звёздочками;
@@ -931,6 +975,149 @@ final class MysteryView {
                 }
             }
         }
+    }
+
+    private final MMesh gull = new MMesh();
+    private final MMesh crab = new MMesh();
+
+    {
+        gull.box(-0.06F, -0.05F, -0.22F, 0.06F, 0.05F, 0.2F, 0xF2F2F2, 0);
+        gull.box(-0.55F, 0.0F, -0.08F, -0.06F, 0.025F, 0.08F, 0xE8E8EE, 0);
+        gull.box(0.06F, 0.0F, -0.08F, 0.55F, 0.025F, 0.08F, 0xE8E8EE, 0);
+        gull.box(-0.55F, 0.0F, -0.08F, -0.4F, 0.026F, 0.08F, 0x3A3A44, 0);
+        gull.box(0.4F, 0.0F, -0.08F, 0.55F, 0.026F, 0.08F, 0x3A3A44, 0);
+        gull.box(-0.02F, -0.02F, 0.2F, 0.02F, 0.02F, 0.28F, 0xF0B030, 0);
+        gull.finish();
+        gull.bake();
+        crab.box(-0.11F, 0.03F, -0.07F, 0.11F, 0.1F, 0.07F, 0xD84A2A, 0);
+        crab.box(-0.18F, 0.06F, 0.06F, -0.1F, 0.12F, 0.13F, 0xE85A3A, 0);
+        crab.box(0.1F, 0.06F, 0.06F, 0.18F, 0.12F, 0.13F, 0xE85A3A, 0);
+        for (int k = 0; k < 3; k++) {
+            float z = -0.05F + k * 0.045F;
+            crab.box(-0.17F, 0.0F, z, -0.1F, 0.05F, z + 0.02F, 0xB83A22, 0);
+            crab.box(0.1F, 0.0F, z, 0.17F, 0.05F, z + 0.02F, 0xB83A22, 0);
+        }
+        crab.box(-0.05F, 0.1F, 0.04F, -0.02F, 0.15F, 0.07F, 0x202020, 0);
+        crab.box(0.02F, 0.1F, 0.04F, 0.05F, 0.15F, 0.07F, 0x202020, 0);
+        crab.finish();
+        crab.bake();
+    }
+
+    /** Остров живой: прилив заливает пляж, луч маяка, чайки вокруг башни, крабы на песке. */
+    private void islandLife(MysteryGame g, MysteryMap map, float ex, float ey, float ez, boolean outside) {
+        float rx = rx0(yawNow);
+        float rz = rz0(yawNow);
+        // прилив
+        float tide = g.tide();
+        if (tide > 0.01F && outside) {
+            float wy = -0.3F + tide * 0.34F;
+            for (int z = 0; z < MysteryMap.D; z++) {
+                for (int x = 0; x < MysteryMap.W; x++) {
+                    int c = MysteryMap.idx(1, x, z);
+                    if (!map.tide[c] || Math.abs(x + 0.5F - ex) + Math.abs(z + 0.5F - ez) > 30 || !r.sphere(x + 0.5F, wy, z + 0.5F, 0.8F)) {
+                        continue;
+                    }
+                    float wob = (float) Math.sin(t * 2 + x * 0.7F + z * 0.5F) * 0.015F;
+                    int col = ((x + z) & 1) == 0 ? 0x1A3A56 : 0x183652;
+                    quadH(x, z, wy + wob, col);
+                    if (((x * 7 + z * 3 + (int) (t * 3)) % 9) == 0) {
+                        dot(x + hash(x * 13 + z) * 0.8F + 0.1F, wy + 0.02F, z + hash(x + z * 11) * 0.8F + 0.1F, 0.04F, 0x8AA8C8, rx, rz);
+                    }
+                }
+            }
+        }
+        if (map.lampY > 0 && outside) {
+            // луч маяка: два крестом поставленных клина светлее неба и всего, что за ними
+            float a = g.beamAngle();
+            float dx = (float) Math.sin(a);
+            float dz = (float) Math.cos(a);
+            float px = dz;
+            float pz = -dx;
+            float lx = map.lampX;
+            float lz = map.lampZ;
+            float ly = map.lampY;
+            float len = 42;
+            float w0 = 0.5F;
+            float w1 = 6.5F;
+            float drop = 2.5F;
+            float bx = lx + dx * len;
+            float bz = lz + dz * len;
+            float by = ly - drop;
+            float k0 = 1.0F;
+            float k1 = 2.1F;
+            // горизонтальный клин
+            beamTri(lx + px * w0, ly, lz + pz * w0, bx + px * w1, by, bz + pz * w1, bx - px * w1, by, bz - pz * w1, k1, k0);
+            beamTri(lx + px * w0, ly, lz + pz * w0, bx - px * w1, by, bz - pz * w1, lx - px * w0, ly, lz - pz * w0, k1, k0);
+            // вертикальный клин
+            beamTri(lx, ly + w0, lz, bx, by + w1 * 0.6F, bz, bx, by - w1 * 0.6F, bz, k1, k0);
+            beamTri(lx, ly + w0, lz, bx, by - w1 * 0.6F, bz, lx, ly - w0, lz, k1, k0);
+            // световая дорожка на земле и воде
+            for (int s = 0; s < 6; s++) {
+                float d0 = 6 + s * 5;
+                float d1 = d0 + 5;
+                float wa = 0.9F + d0 * 0.16F;
+                float wb = 0.9F + d1 * 0.16F;
+                float gy = -0.27F;
+                put(0, lx + dx * d0 + px * wa, gy, lz + dz * d0 + pz * wa, 1.25F, 1.22F, 1.1F);
+                put(8, lx + dx * d1 + px * wb, gy, lz + dz * d1 + pz * wb, 1.25F, 1.22F, 1.1F);
+                put(16, lx + dx * d1 - px * wb, gy, lz + dz * d1 - pz * wb, 1.25F, 1.22F, 1.1F);
+                r.tri(dv, 0, MRaster.MUL);
+                put(0, lx + dx * d0 + px * wa, gy, lz + dz * d0 + pz * wa, 1.25F, 1.22F, 1.1F);
+                put(8, lx + dx * d1 - px * wb, gy, lz + dz * d1 - pz * wb, 1.25F, 1.22F, 1.1F);
+                put(16, lx + dx * d0 - px * wa, gy, lz + dz * d0 - pz * wa, 1.25F, 1.22F, 1.1F);
+                r.tri(dv, 0, MRaster.MUL);
+            }
+            // чайки кружат вокруг маяка
+            for (int k = 0; k < 5; k++) {
+                float ga = t * (0.35F + k * 0.04F) + k * 1.3F;
+                float gr = 7 + k * 1.6F;
+                float gx = lx + (float) Math.cos(ga) * gr;
+                float gz = lz + (float) Math.sin(ga) * gr;
+                float gy = 11.5F + k * 0.6F + (float) Math.sin(t * 0.8F + k) * 0.8F;
+                if (!r.sphere(gx, gy, gz, 0.6F)) {
+                    continue;
+                }
+                float flap = (float) Math.sin(t * 7 + k * 2) * 0.35F;
+                MMesh.rotYXZ(m, -ga, 0, flap);
+                gull.draw(r, m, gx, gy, gz, 1.0F, 1.0F, 1.0F, 0.9F, 0);
+            }
+        }
+        // крабики бегают боком по пляжу
+        if (outside) {
+            float[][] crabs = {{30, 30}, {42, 24}, {35, 31}, {28, 26.5F}, {43, 19}};
+            for (int k = 0; k < crabs.length; k++) {
+                float cx = crabs[k][0] + (float) Math.sin(t * 0.6F + k * 1.7F) * 1.6F;
+                float cz = crabs[k][1] + (float) Math.sin(t * 0.23F + k) * 0.4F;
+                if (Math.abs(cx - ex) + Math.abs(cz - ez) > 18 || !r.sphere(cx, 0.1F, cz, 0.3F)) {
+                    continue;
+                }
+                float hop = Math.abs((float) Math.sin(t * 9 + k)) * 0.02F;
+                MMesh.rotYXZ(m, k * 0.9F, 0, (float) Math.sin(t * 9 + k) * 0.08F);
+                crab.draw(r, m, cx, 0.0F + hop, cz, 1.0F, 1.0F, 1.0F, 0.8F, MRaster.CULL);
+            }
+        }
+    }
+
+    private void quadH(int x, int z, float y, int col) {
+        float cr = (col >> 16) & 255;
+        float cg = (col >> 8) & 255;
+        float cb = col & 255;
+        put(0, x, y, z, cr, cg, cb);
+        put(8, x + 1, y, z + 1, cr, cg, cb);
+        put(16, x + 1, y, z, cr, cg, cb);
+        r.tri(dv, 0, 0);
+        put(0, x, y, z, cr, cg, cb);
+        put(8, x, y, z + 1, cr, cg, cb);
+        put(16, x + 1, y, z + 1, cr, cg, cb);
+        r.tri(dv, 0, 0);
+    }
+
+    /** Треугольник луча: множитель яркости у фонаря k0..на конце k1 (светлее того, что за ним). */
+    private void beamTri(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz, float near, float farK) {
+        put(0, ax, ay, az, near, near * 0.98F, near * 0.88F);
+        put(8, bx, by, bz, farK, farK, farK);
+        put(16, cx, cy, cz, farK, farK, farK);
+        r.tri(dv, 0, MRaster.MUL);
     }
 
     private void weather(MysteryGame g, MysteryMap map, float ex, float ey, float ez, float rx, float rz, int eyeL, int xi, int zi) {

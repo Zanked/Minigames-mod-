@@ -988,12 +988,18 @@ final class MysteryTalk {
             {"Детская спальня", "в детской", "in the nursery"}, {"Спальня хозяина", "в спальне хозяина", "in the master bedroom"},
             {"Ванная", "в ванной", "in the bathroom"}, {"Гостевая спальня", "в гостевой", "in the guest room"}, {"Галерея", "в галерее", "in the gallery"},
             {"Игровая", "в игровой", "in the playroom"}, {"Чердак", "на чердаке", "in the attic"}, {"Винный погреб", "в погребе", "in the wine cellar"},
-            {"Котельная", "в котельной", "in the boiler room"}, {"Кладовая", "в кладовой", "in the storeroom"}, {"Тайная комната", "в тайной комнате", "in the secret room"}};
+            {"Котельная", "в котельной", "in the boiler room"}, {"Кладовая", "в кладовой", "in the storeroom"}, {"Тайная комната", "в тайной комнате", "in the secret room"},
+            {"Маяк", "в маяке", "in the lighthouse"}, {"Подвал маяка", "в подвале маяка", "in the lighthouse cellar"}, {"Таверна", "в таверне", "in the tavern"},
+            {"Комнаты таверны", "наверху в таверне", "upstairs in the tavern"}, {"Рыбацкий домик", "в домике рыбака", "in the fisher's hut"},
+            {"Лавка", "в лавке", "in the shop"}, {"Лодочный сарай", "в лодочном сарае", "in the boathouse"},
+            {"Пещера контрабандистов", "в пещере", "in the cave"}, {"Подземное озеро", "у подземного озера", "by the underground lake"},
+            {"Сокровищница", "в сокровищнице", "in the treasure room"}, {"Деревня", "в деревне", "in the village"}, {"Лес", "в лесу", "in the woods"},
+            {"Пляж", "на пляже", "on the beach"}, {"Причал", "на причале", "on the pier"}, {"Утёс", "на утёсе", "on the cliff"}};
 
     String roomPhrase(int room) {
         boolean en = en();
         if (room < 0 || room >= g.map.rooms.size()) {
-            return en ? "outside" : "во дворе";
+            return g.map.id != 0 ? (en ? "on the island" : "на острове") : en ? "outside" : "во дворе";
         }
         String name = g.map.rooms.get(room).name;
         for (String[] r : ROOMS) {

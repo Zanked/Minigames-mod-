@@ -33,6 +33,8 @@ final class MysteryMap {
     static final byte GRASS = 7;
     /** Забор и живая изгородь: не пройти, видно насквозь. */
     static final byte FENCE = 8;
+    /** Вода (море, подземное озеро): не пройти, видно и простреливается насквозь. */
+    static final byte WATER = 9;
 
     // ---- стили комнат
     static final int S_HALL = 0;
@@ -52,6 +54,25 @@ final class MysteryMap {
     static final int S_STORE = 14;
     static final int S_SECRET = 15;
     static final int S_YARD = 16;
+    // ---- остров с маяком
+    static final int S_SAND = 17;
+    static final int S_PIER = 18;
+    static final int S_MEADOW = 19;
+    static final int S_CLIFF = 20;
+    static final int S_TAVERN = 21;
+    static final int S_HUT = 22;
+    static final int S_SHOP = 23;
+    static final int S_LIGHT = 24;
+    static final int S_CAVE = 25;
+    static final int S_INN = 26;
+    static final int S_LCELLAR = 27;
+    static final int S_BOATHOUSE = 28;
+
+    /** Материал наружной стороны стены: 0 — кирпич особняка, 1 — скала, 2 — доски, 3 — маяк (белый с красным). */
+    static final byte M_BRICK = 0;
+    static final byte M_ROCK = 1;
+    static final byte M_WOOD = 2;
+    static final byte M_TOWER = 3;
 
     /** Мебель и украшения (что рисовать в клетке). */
     static final int F_NONE = 0;
@@ -93,6 +114,25 @@ final class MysteryMap {
     static final int F_NIGHTSTAND = 36;
     static final int F_HORSE = 37;
     static final int F_DRESSER = 38;
+    static final int F_PALM = 39;
+    static final int F_UMBRELLA = 40;
+    static final int F_DECKCHAIR = 41;
+    static final int F_CASTLE = 42;
+    static final int F_ROCK = 43;
+    static final int F_BOAT = 44;
+    static final int F_WELL = 45;
+    static final int F_NET = 46;
+    static final int F_CHEST = 47;
+    static final int F_CANNON = 48;
+    static final int F_TELESCOPE = 49;
+    static final int F_CAMPFIRE = 50;
+    static final int F_BOLLARD = 51;
+    static final int F_TORCH = 52;
+    static final int F_STALL = 53;
+    static final int F_ANCHOR = 54;
+    static final int F_PARAPET = 55;
+    static final int F_STALAG = 56;
+    static final int F_LAMPROOM = 57;
 
     static final class Stair {
         int lvl;
@@ -138,6 +178,31 @@ final class MysteryMap {
     /** Запертые двери на улицу (стена с нарисованной дверью): из дома не выйти. */
     final boolean[] locked = new boolean[LV * W * D];
     final boolean[] outdoor = new boolean[LV * W * D];
+    /** Материал наружных стен (см. M_*). */
+    final byte[] wallMat = new byte[LV * W * D];
+    /** Мощёная дорожка (рисуется камнем). */
+    final boolean[] path = new boolean[LV * W * D];
+    /** Полоса прилива: в прилив залита водой (скользко). */
+    final boolean[] tide = new boolean[LV * W * D];
+    /** Какая карта: 0 — особняк, 1 — остров с маяком. */
+    final int id;
+    /** Где могут летать духи (прямоугольник). */
+    float minX = 4.6F;
+    float maxX = 43.4F;
+    float minZ = 4.6F;
+    float maxZ = 27.4F;
+    float maxY = base(2) + CEIL - 0.3F;
+    /** Маяк: центр башни и высота лампы (для луча); lampY < 0 — маяка нет. */
+    float lampX;
+    float lampZ;
+    float lampY = -1;
+    /** Дома для крыш: x0, z0, x1, z1 (включая стены), уровень потолка, цвет крыши. */
+    final List<int[]> buildings = new ArrayList<>();
+    /** Модели и видимость этой карты (строятся вместе с ней в MysteryView.map). */
+    MysteryArt art;
+    MysteryVis vis;
+    /** Название «двора» (открытая часть карты без своей зоны). */
+    String outsideName = "Двор";
     /** Тайный ход: клетка-выход (индекс) или -1. */
     final int[] secret = new int[LV * W * D];
     final float[] secretYaw = new float[LV * W * D];
@@ -176,15 +241,25 @@ final class MysteryMap {
     }
 
     MysteryMap() {
+        this(0);
+    }
+
+    MysteryMap(int id) {
+        this.id = id;
         Arrays.fill(secret, -1);
         Arrays.fill(stairId, (byte) -1);
-        build();
-        rooms();
+        if (id == 1) {
+            MysteryIsland.build(this);
+            roomsIsland();
+        } else {
+            build();
+            rooms();
+        }
         coins();
     }
 
     // ------------------------------------------------------------------ планировка
-    private void set(int l, int x0, int z0, int x1, int z1, byte k) {
+    void set(int l, int x0, int z0, int x1, int z1, byte k) {
         for (int z = z0; z <= z1; z++) {
             for (int x = x0; x <= x1; x++) {
                 kind[idx(l, x, z)] = k;
@@ -192,7 +267,7 @@ final class MysteryMap {
         }
     }
 
-    private void styleRect(int l, int x0, int z0, int x1, int z1, int st, String name) {
+    void styleRect(int l, int x0, int z0, int x1, int z1, int st, String name) {
         Room r = new Room();
         r.lvl = l;
         r.x0 = x0;
@@ -210,25 +285,25 @@ final class MysteryMap {
         }
     }
 
-    private void doorAt(int l, int x, int z) {
+    void doorAt(int l, int x, int z) {
         int c = idx(l, x, z);
         kind[c] = FLOOR;
         door[c] = true;
     }
 
-    private void window(int l, int x, int z) {
+    void window(int l, int x, int z) {
         kind[idx(l, x, z)] = WINDOW;
     }
 
     /** Мебель: kind SOLID/TALL (или FLOOR для украшений), тип и поворот. */
-    private void put(int l, int x, int z, int f, int r, byte k) {
+    void put(int l, int x, int z, int f, int r, byte k) {
         int c = idx(l, x, z);
         furn[c] = (byte) f;
         rot[c] = (byte) r;
         kind[c] = k;
     }
 
-    private void putRect(int l, int x0, int z0, int x1, int z1, int f, int r, byte k) {
+    void putRect(int l, int x0, int z0, int x1, int z1, int f, int r, byte k) {
         for (int z = z0; z <= z1; z++) {
             for (int x = x0; x <= x1; x++) {
                 put(l, x, z, f, r, k);
@@ -236,7 +311,7 @@ final class MysteryMap {
         }
     }
 
-    private void light(int l, float x, float z, float y, float rad, int col) {
+    void light(int l, float x, float z, float y, float rad, int col) {
         Light g = new Light();
         g.lvl = l;
         g.x = x;
@@ -249,7 +324,7 @@ final class MysteryMap {
         lights.add(g);
     }
 
-    private void stair(int l, int x0, int x1, int zFirst, int dir, int len) {
+    void stair(int l, int x0, int x1, int zFirst, int dir, int len) {
         Stair s = new Stair();
         s.lvl = l;
         s.x0 = x0;
@@ -261,7 +336,7 @@ final class MysteryMap {
     }
 
     /** Лестницы прорезаются в самом конце, когда все этажи уже построены. */
-    private void carveStairs() {
+    void carveStairs() {
         for (int id = 0; id < stairs.size(); id++) {
             Stair s = stairs.get(id);
             int zFirst = s.dir > 0 ? s.zEdge : s.zEdge - 1;
@@ -306,7 +381,7 @@ final class MysteryMap {
         return sb.toString();
     }
 
-    private void secretPair(int l0, int x0, int z0, int l1, int x1, int z1, float yaw1) {
+    void secretPair(int l0, int x0, int z0, int l1, int x1, int z1, float yaw1) {
         secret[idx(l0, x0, z0)] = idx(l1, x1, z1);
         secretYaw[idx(l0, x0, z0)] = yaw1;
     }
@@ -634,12 +709,27 @@ final class MysteryMap {
         }
     }
 
+    /** Остров: зоны уже размечены строителем (room[] и rooms), остаётся привязать лампы к зонам. */
+    private void roomsIsland() {
+        for (Light g : lights) {
+            int c = idx(g.lvl, Math.max(0, Math.min(W - 1, (int) g.x)), Math.max(0, Math.min(D - 1, (int) g.z)));
+            g.room = room[c];
+            for (int d = 0; d < 9 && g.room < 0; d++) {
+                int x = (int) g.x + d % 3 - 1;
+                int z = (int) g.z + d / 3 - 1;
+                if (inside(x, z)) {
+                    g.room = room[idx(g.lvl, x, z)];
+                }
+            }
+        }
+    }
+
     private void coins() {
         List<Integer> l = new ArrayList<>();
         for (int c = 0; c < kind.length; c++) {
             byte k = kind[c];
-            if (outdoor[c]) {
-                hide[c] = false;   // во двор не попасть: ни монеток, ни укрытий там нет
+            if (outdoor[c] && id == 0) {
+                hide[c] = false;   // во двор особняка не попасть: ни монеток, ни укрытий там нет
                 continue;
             }
             if ((k == FLOOR || k == GRASS) && !door[c] && furn[c] == F_NONE && !puddle[c]) {
@@ -865,7 +955,7 @@ final class MysteryMap {
         }
         int c = idx(l, x, z);
         byte k = kind[c];
-        return k == FLOOR || k == GRASS || k == STAIR || k == SOLID || k == FENCE || k == VOID && stairId[c] >= 0;
+        return k == FLOOR || k == GRASS || k == STAIR || k == SOLID || k == FENCE || k == WATER || k == VOID && (stairId[c] >= 0 || outdoor[c]);
     }
 
     /** Простреливается ли клетка струёй/подушкой (окна и высокая мебель — нет). */
@@ -875,7 +965,7 @@ final class MysteryMap {
         }
         int c = idx(l, x, z);
         byte k = kind[c];
-        return k == FLOOR || k == GRASS || k == STAIR || k == SOLID || k == FENCE || k == VOID && stairId[c] >= 0;
+        return k == FLOOR || k == GRASS || k == STAIR || k == SOLID || k == FENCE || k == WATER || k == VOID && (stairId[c] >= 0 || outdoor[c]);
     }
 
     /** Свободна ли прямая между точками на уровне l (по клеткам). see — для взгляда, иначе для выстрела. */
@@ -1064,6 +1154,6 @@ final class MysteryMap {
         if (r < 0) {
             return "";
         }
-        return r >= rooms.size() ? "Двор" : rooms.get(r).name;
+        return r >= rooms.size() ? outsideName : rooms.get(r).name;
     }
 }

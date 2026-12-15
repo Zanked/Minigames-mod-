@@ -96,6 +96,7 @@ final class MysteryGame {
     static final int F_MISS = 11;        // невинный b облит водой (одноразовый водомёт) — только для хозяина выстрела
     static final int F_PEEL = 12;        // a поскользнулся на банане
     static final int F_DISGUISE = 13;    // кто-то переоделся (видят только духи)
+    static final int F_TIDE = 14;        // прилив заливает пляж
 
     // ---- эффекты (для картинки)
     static final int X_BEAM = 1;
@@ -590,8 +591,50 @@ final class MysteryGame {
     }
 
     boolean puddleAt(int c) {
-        return c >= 0 && (map.puddle[c] || mode == M_RACE && racePuddles.contains(c));
+        return c >= 0 && (map.puddle[c] || mode == M_RACE && racePuddles.contains(c) || map.tide[c] && tide() > 0.5F);
     }
+
+    // ------------------------------------------------------------------ остров: прилив и луч маяка
+    /** Цикл прилива: каждые 60 с вода 14 с стоит на пляже (с подъёмом и спадом по 3 с). 0..1. */
+    float tide() {
+        if (map.id == 0 || phase != PLAY) {
+            return 0;
+        }
+        float c = (time + 20) % 60.0F;
+        if (c < 40) {
+            return 0;
+        }
+        float u = c - 40;
+        return u < 3 ? u / 3 : u > 17 ? Math.max(0, (20 - u) / 3) : 1;
+    }
+
+    /** Направление луча маяка (вращается раз в ~13 секунд). */
+    float beamAngle() {
+        return time * 0.48F;
+    }
+
+    /** Попадает ли точка (на открытом воздухе) в луч маяка. */
+    boolean inBeam(int lvl, float x, float z) {
+        if (map.lampY < 0) {
+            return false;
+        }
+        int xi = (int) Math.floor(x);
+        int zi = (int) Math.floor(z);
+        if (!MysteryMap.inside(xi, zi) || lvl < 0 || lvl >= MysteryMap.LV || !map.outdoor[MysteryMap.idx(lvl, xi, zi)]) {
+            return false;
+        }
+        float dx = x - map.lampX;
+        float dz = z - map.lampZ;
+        float d = (float) Math.sqrt(dx * dx + dz * dz);
+        if (d < 5 || d > 40) {
+            return false;
+        }
+        float a = (float) Math.atan2(dx, dz) - beamAngle();
+        a = (float) Math.atan2(Math.sin(a), Math.cos(a));
+        return Math.abs(a) < 0.17F;
+    }
+
+    private boolean tideWas;
 
     /** Коробка рядом (залезть). */
     Item boxNear(Player p) {
@@ -852,6 +895,11 @@ final class MysteryGame {
             feed(F_HUNT, -1, -1);
         }
         weather(dt);
+        boolean high = tide() > 0.5F;
+        if (high && !tideWas) {
+            feed(F_TIDE, -1, -1);
+        }
+        tideWas = high;
         coinsTick(dt);
         actions();
         shotsTick(dt);
@@ -953,10 +1001,10 @@ final class MysteryGame {
         float wz = cy * f - sy * s;
         if (p.spirit) {
             float sp = SPIRIT_SPEED * (p.inSneak ? 0.5F : 1.0F);
-            p.b.x = Math.max(4.6F, Math.min(43.4F, p.b.x + wx * sp * dt));   // дух летает только в доме
-            p.b.z = Math.max(4.6F, Math.min(27.4F, p.b.z + wz * sp * dt));
+            p.b.x = Math.max(map.minX, Math.min(map.maxX, p.b.x + wx * sp * dt));   // дух летает только в доме
+            p.b.z = Math.max(map.minZ, Math.min(map.maxZ, p.b.z + wz * sp * dt));
             float up = (p.inUp ? 1 : 0) - (p.inDown ? 1 : 0);
-            p.spiritY = Math.max(MysteryMap.base(0) + 0.3F, Math.min(MysteryMap.base(2) + MysteryMap.CEIL - 0.3F, p.spiritY + up * sp * 0.7F * dt));
+            p.spiritY = Math.max(MysteryMap.base(0) + 0.3F, Math.min(map.maxY, p.spiritY + up * sp * 0.7F * dt));
             p.b.lvl = Math.max(0, Math.min(MysteryMap.LV - 1, (int) Math.floor(p.spiritY / MysteryMap.H) + 1));
             p.moving = len > 0.1F;
             p.walk += dt * 6;
@@ -974,6 +1022,10 @@ final class MysteryGame {
             return;
         }
         float speed = (p.sneak ? SNEAK : WALK) * speedMul() * (p.fishT > 0 ? 1.25F : 1.0F);
+        int tc = cellOf(p);
+        if (tc >= 0 && map.tide[tc] && tide() > 0.5F) {
+            speed *= 0.72F;   // по колено в воде
+        }
         if (p.catnipT > 0) {
             speed = 0;   // под мятой котик танцует на месте
         }
@@ -2516,9 +2568,9 @@ final class MysteryGame {
         p.pitch = Math.max(-1.5F, Math.min(1.5F, pitch));
         p.silent = 0;
         if (p.spirit) {
-            p.b.x = Math.max(4.6F, Math.min(43.4F, x));
-            p.b.z = Math.max(4.6F, Math.min(27.4F, z));
-            p.spiritY = Math.max(MysteryMap.base(0) + 0.3F, Math.min(MysteryMap.base(2) + MysteryMap.CEIL - 0.3F, sy));
+            p.b.x = Math.max(map.minX, Math.min(map.maxX, x));
+            p.b.z = Math.max(map.minZ, Math.min(map.maxZ, z));
+            p.spiritY = Math.max(MysteryMap.base(0) + 0.3F, Math.min(map.maxY, sy));
             p.b.lvl = Math.max(0, Math.min(MysteryMap.LV - 1, lvl));
             p.moving = moving;
             return;

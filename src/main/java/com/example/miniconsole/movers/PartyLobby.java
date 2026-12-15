@@ -102,7 +102,7 @@ final class PartyLobby {
             int colW = (pw - 18) / 2;
             int rows = (max + 1) / 2;
             // на маленьком экране строки игроков пониже, чтобы настройки не наезжали на кнопку
-            int slotH = Math.max(12, Math.min(15, (ph - 24 - 20 - 4 - options.length * 16) / Math.max(1, rows)));
+            int slotH = Math.max(12, Math.min(15, (ph - 24 - 20 - 4 - options.length * 13) / Math.max(1, rows)));
             for (int i = 0; i < max; i++) {
                 int x = px + 7 + (i % 2) * (colW + 4);
                 int yy = y + (i / 2) * slotH;
@@ -112,19 +112,21 @@ final class PartyLobby {
                 c.text(c.ell(in ? net.name(i) : Tr.t("свободно"), colW - 18), x + 14, yy + (slotH - 2 - 8) / 2, in ? KWid.INK : KWid.MUTED);
             }
             y += rows * slotH + 4;
+            // строки настроек ужимаются, чтобы не наезжать на кнопку «Начать»
+            int optH = Math.max(12, Math.min(16, (py + ph - 24 - y) / Math.max(1, options.length)));
             for (int i = 0; i < options.length; i++) {
                 int v = value(host ? pick : net.settings, i, options);
-                c.text(c.ell(options[i].label(), pw / 2 - 14), px + 10, y + 4, KWid.INK);
+                c.text(c.ell(options[i].label(), pw / 2 - 14), px + 10, y + (optH - 2 - 8) / 2 + 1, KWid.INK);
                 String s = options[i].values()[v];
                 if (host) {
-                    if (w.btn(s, px + pw / 2 - 4, y, pw / 2 - 4, 14, true, KWid.SKY)) {
+                    if (w.btn(s, px + pw / 2 - 4, y, pw / 2 - 4, optH - 2, true, KWid.SKY)) {
                         pick[i] = (byte) ((v + 1) % options[i].values().length);
                         net.setSettings(pick.clone());
                     }
                 } else {
-                    c.text(c.ell(s, pw / 2 - 8), px + pw / 2, y + 4, KWid.MUTED);
+                    c.text(c.ell(s, pw / 2 - 8), px + pw / 2, y + (optH - 2 - 8) / 2 + 1, KWid.MUTED);
                 }
-                y += 16;
+                y += optH;
             }
             if (host) {
                 if (w.btn(net.count() < 2 ? Tr.t("Ждём друзей...") : Tr.t("Начать!"), px + 8, py + ph - 22, pw - 16, 16,

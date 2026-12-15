@@ -27,6 +27,8 @@ public final class MysteryProgress {
     public boolean helpSeen;
     /** Режим ночи: 0..4 — как в {@link MysteryGame#MODE_NAMES}, 5 — случайный. */
     public int mode;
+    /** Карта: 0 — особняк, 1 — остров с маяком, 2 — случайная. */
+    public int map;
 
     // ---- статистика
     public int matches;
@@ -94,6 +96,7 @@ public final class MysteryProgress {
         }
         p.level = Math.max(0, Math.min(3, p.level));
         p.mode = Math.max(0, Math.min(MysteryGame.MODES, p.mode));
+        p.map = Math.max(0, Math.min(MysteryView.MAPS_COUNT, p.map));
         return p;
     }
 

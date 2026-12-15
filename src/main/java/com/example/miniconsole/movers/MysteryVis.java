@@ -45,6 +45,15 @@ final class MysteryVis {
         }
         float[][] pts = {{0.5F, 0.5F}, {0.12F, 0.12F}, {0.88F, 0.12F}, {0.12F, 0.88F}, {0.88F, 0.88F}};
         BitSet seen = new BitSet(n);
+        // куски, где есть геометрия улицы (якорь — клетка под открытым небом)
+        boolean[] outTile = new boolean[nt];
+        for (int t = 0; t < nt; t++) {
+            if (art.anchors[t] != null) {
+                for (int c = art.anchors[t].nextSetBit(0); c >= 0 && !outTile[t]; c = art.anchors[t].nextSetBit(c + 1)) {
+                    outTile[t] = map.outdoor[c] && pass(map, c);
+                }
+            }
+        }
         BitSet tileSet = new BitSet(nt);
         for (int c = 0; c < n; c++) {
             int l = MysteryMap.lvlOf(c);
@@ -73,6 +82,33 @@ final class MysteryVis {
                     cast(map, l, x + pt[0], z + pt[1], cs[r], sn[r], 36, seen, 1);
                 }
             }
+            // видно улицу (остров): там открыто всё вокруг — рисуем всё в пределах дальности
+            boolean outside = false;
+            for (int v = seen.nextSetBit(0); v >= 0 && !outside; v = seen.nextSetBit(v + 1)) {
+                outside = map.outdoor[v] && pass(map, v) && map.id != 0;
+            }
+            if (outside) {
+                // с улицы видно всё, что снаружи (фасады, земля, море, утёс), плюс то, что лучи нашли через двери и проёмы;
+                // пещера и дальние комнаты без окон наружу — нет
+                tileSet.clear();
+                for (int t = 0; t < nt; t++) {
+                    if (outTile[t]) {
+                        tileSet.set(t);
+                    }
+                }
+                for (int v = seen.nextSetBit(0); v >= 0; v = seen.nextSetBit(v + 1)) {
+                    for (int t : cellTiles[v]) {
+                        tileSet.set(t);
+                    }
+                }
+                int[] list = new int[tileSet.cardinality()];
+                int k = 0;
+                for (int t = tileSet.nextSetBit(0); t >= 0; t = tileSet.nextSetBit(t + 1)) {
+                    list[k++] = t;
+                }
+                tiles[c] = list;
+                continue;
+            }
             tileSet.clear();
             for (int v = seen.nextSetBit(0); v >= 0; v = seen.nextSetBit(v + 1)) {
                 for (int t : cellTiles[v]) {
@@ -98,13 +134,14 @@ final class MysteryVis {
     /** Луч не останавливается в клетке. */
     private static boolean pass(MysteryMap map, int c) {
         byte k = map.kind[c];
-        if (k == MysteryMap.FLOOR || k == MysteryMap.GRASS || k == MysteryMap.STAIR || k == MysteryMap.SOLID || k == MysteryMap.FENCE) {
+        if (k == MysteryMap.FLOOR || k == MysteryMap.GRASS || k == MysteryMap.STAIR || k == MysteryMap.SOLID || k == MysteryMap.FENCE
+                || k == MysteryMap.WATER) {
             return true;
         }
         if (k == MysteryMap.TALL) {
             return true;    // мебель ниже потолка: поверх неё видно дальше
         }
-        return k == MysteryMap.VOID && map.stairId[c] >= 0;
+        return k == MysteryMap.VOID && (map.stairId[c] >= 0 || map.outdoor[c]);
     }
 
     /** Обход клеток вдоль луча (DDA). depth — сколько раз ещё можно перейти на соседний этаж. */

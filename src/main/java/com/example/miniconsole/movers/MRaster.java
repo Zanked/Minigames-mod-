@@ -356,7 +356,10 @@ final class MRaster {
         int q = cn * 3;
         ci[q] = minY;
         ci[q + 1] = maxY;
-        ci[q + 2] = ((flags & MUL) != 0 ? 1 : 0) | (fogOn ? 2 : 0);
+        // множитель только осветляет (луч света): экранная интерполяция за краем кадра не должна уводить его ниже 1
+        boolean up = (flags & MUL) != 0 && Math.min(Math.min(pa[p0 + 5], pa[p1 + 5]), pa[p2 + 5]) >= 1.0F
+                && Math.min(Math.min(pa[p0 + 6], pa[p1 + 6]), pa[p2 + 6]) >= 1.0F && Math.min(Math.min(pa[p0 + 7], pa[p1 + 7]), pa[p2 + 7]) >= 1.0F;
+        ci[q + 2] = ((flags & MUL) != 0 ? 1 : 0) | (fogOn ? 2 : 0) | (up ? 4 : 0);
         cn++;
     }
 
@@ -482,6 +485,7 @@ final class MRaster {
             final float b2 = f[o + 21];
             final float c2 = f[o + 22];
             final boolean mul = (ii[q + 2] & 1) != 0;
+            final float mulLo = (ii[q + 2] & 4) != 0 ? 1.0F : 0.0F;
             final boolean fogOn = (ii[q + 2] & 2) != 0;
             while (y <= maxY) {
                 int stripe = y / STRIPE;
@@ -531,9 +535,9 @@ final class MRaster {
                             int idx = row + x;
                             if (z > zbuf[idx]) {
                                 int c = px[idx];
-                                int cr = (int) (((c >> 16) & 255) * r);
-                                int cg = (int) (((c >> 8) & 255) * g);
-                                int cb = (int) ((c & 255) * b);
+                                int cr = Math.min(255, (int) (((c >> 16) & 255) * Math.max(mulLo, r)));
+                                int cg = Math.min(255, (int) (((c >> 8) & 255) * Math.max(mulLo, g)));
+                                int cb = Math.min(255, (int) ((c & 255) * Math.max(mulLo, b)));
                                 px[idx] = 0xFF000000 | (cr << 16) | (cg << 8) | cb;
                             }
                             z += zX;

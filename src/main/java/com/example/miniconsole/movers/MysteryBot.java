@@ -341,7 +341,7 @@ final class MysteryBot {
         float dy = q.b.y - p.b.y;
         float d = (float) Math.sqrt(dx * dx + dz * dz + dy * dy);
         boolean night = g.mode == MysteryGame.M_DARK && p.role != MysteryGame.KILLER;   // злодей видит в темноте, как кот
-        float range = g.blackoutT > 0 ? 3.0F : night ? Math.min(SIGHT[level], q.armed() || q.moving ? 9.0F : 6.5F) : SIGHT[level];
+        float range = g.inBeam(q.b.lvl, q.b.x, q.b.z) && !q.hidden ? 30.0F : g.blackoutT > 0 ? 3.0F : night ? Math.min(SIGHT[level], q.armed() || q.moving ? 9.0F : 6.5F) : SIGHT[level];
         if (d > range) {
             return false;
         }

@@ -96,6 +96,7 @@ public final class MysteryUi implements MSoft {
     private int hatPick;
     private int phrasePick;
     private boolean phrasesSaid;
+    private boolean tideSound;
     private int stylePick;
     private float profileT;
     private float huntBanner;
@@ -126,8 +127,25 @@ public final class MysteryUi implements MSoft {
         this.lobby = new PartyLobby(w, new PartyLobby.Option[]{
                 new PartyLobby.Option(Tr.t("Боты на свободных местах"), new String[]{Tr.t("До 8 котиков"), Tr.t("До 6 котиков"), Tr.t("Без ботов")}),
                 new PartyLobby.Option(Tr.t("Боты"), LEVELS),
-                new PartyLobby.Option(Tr.t("Режим"), modeNames())});
+                new PartyLobby.Option(Tr.t("Режим"), modeNames()),
+                new PartyLobby.Option(Tr.t("Карта"), mapNames())});
         audio.music("music_menu");
+    }
+
+    static String[] mapNames() {
+        String[] s = new String[MysteryView.MAPS_COUNT + 1];
+        for (int i = 0; i < MysteryView.MAPS_COUNT; i++) {
+            s[i] = Tr.t(MysteryView.MAP_NAMES[i]);
+        }
+        s[MysteryView.MAPS_COUNT] = Tr.t("Случайная");
+        return s;
+    }
+
+    static int pickMap(int choice, long seed) {
+        if (choice >= 0 && choice < MysteryView.MAPS_COUNT) {
+            return choice;
+        }
+        return (int) Math.floorMod(seed * 31 + 7, MysteryView.MAPS_COUNT);
     }
 
     static String[] modeNames() {
@@ -388,7 +406,8 @@ public final class MysteryUi implements MSoft {
     void startSolo() {
         online = false;
         me = 0;
-        game = new MysteryGame(MysteryView.map(), System.nanoTime());
+        long seed0 = System.nanoTime();
+        game = new MysteryGame(MysteryView.map(pickMap(p.map, seed0 >>> 7)), seed0);
         game.mode = pickMode(p.mode, Math.max(4, Math.min(MysteryGame.MAX, p.players)), System.nanoTime());
         game.add(0, playerName, false, p.fur, p.hat);
         game.players[0].level = Meta.level(p.xp);
@@ -452,7 +471,7 @@ public final class MysteryUi implements MSoft {
         actNo = 0;
         emoteNo = 0;
         gotRoster = net.host();
-        game = new MysteryGame(MysteryView.map(), net.seed);
+        game = new MysteryGame(MysteryView.map(pickMap(PartyLobby.value(net.settings, 3, lobbyOptions()), net.seed)), net.seed);
         if (net.host()) {
             int fill = PartyLobby.value(net.settings, 0, lobbyOptions());
             int lv = PartyLobby.value(net.settings, 1, lobbyOptions());
@@ -500,7 +519,7 @@ public final class MysteryUi implements MSoft {
 
     private static PartyLobby.Option[] lobbyOptions() {
         return new PartyLobby.Option[]{new PartyLobby.Option("", new String[3]), new PartyLobby.Option("", LEVELS),
-                new PartyLobby.Option("", new String[MysteryGame.MODES + 1])};
+                new PartyLobby.Option("", new String[MysteryGame.MODES + 1]), new PartyLobby.Option("", new String[MysteryView.MAPS_COUNT + 1])};
     }
 
     private void sendRoster() {
@@ -845,6 +864,11 @@ public final class MysteryUi implements MSoft {
                 }
             }
         }
+        boolean high = g.tide() > 0.5F;
+        if (high && !tideSound) {
+            audio.sfx("splash", 0.55F, 0.9F);
+        }
+        tideSound = high;
         for (MysteryGame.Chat ch : g.chat) {
             if (ch.id > heardChat) {
                 heardChat = ch.id;
@@ -1099,10 +1123,17 @@ public final class MysteryUi implements MSoft {
             {36.0F, 1.3F, 7.0F, 0.5F, 0.06F},
             {10.5F, 4.4F, 20.5F, 0.6F, 0.12F},
             {36.0F, 4.4F, 18.0F, -2.6F, 0.15F}};
+    private static final float[][] TOUR_ISLAND = {
+            {12.5F, 1.3F, 18.5F, 1.96F, -0.12F},
+            {38.0F, 1.3F, 30.0F, -3.05F, -0.2F},
+            {23.5F, 1.3F, 34.5F, (float) Math.PI, -0.06F},
+            {29.0F, 4.5F, 13.0F, 0.78F, 0.08F},
+            {14.0F, 1.3F, 15.5F, -2.5F, 0.05F},
+            {20.0F, -1.9F, 20.0F, 0.98F, 0.05F}};
 
     private void demoTick(float dt) {
-        if (demo == null || demo.phase == MysteryGame.END && demo.phaseT > 4) {
-            demo = new MysteryGame(MysteryView.map(), System.nanoTime());
+        if (demo == null || demo.phase == MysteryGame.END && demo.phaseT > 4 || demo.map.id != (p.map == 1 ? 1 : 0)) {
+            demo = new MysteryGame(MysteryView.map(p.map == 1 ? 1 : 0), System.nanoTime());
             for (int i = 0; i < 6; i++) {
                 demo.add(i, BOT_NAMES[i], true, i * 2, (i * 5) % MArt.HAT_NAME.length);
                 demoBots[i] = new MysteryBot(i, MysteryBot.HARD, i + 7);
@@ -1118,9 +1149,10 @@ public final class MysteryUi implements MSoft {
         // камера: медленный проезд между точками
         tourT += dt;
         float seg = 9.0F;
-        int a = (int) (tourT / seg) % TOUR.length;
+        float[][] tour = demo.map.id == 1 ? TOUR_ISLAND : TOUR;
+        int a = (int) (tourT / seg) % tour.length;
         float u = (tourT % seg) / seg;
-        float[] q = TOUR[a];
+        float[] q = tour[a];
         view.tourX = q[0] + (float) Math.sin(q[3]) * u * 1.6F;
         view.tourY = q[1];
         view.tourZ = q[2] + (float) Math.cos(q[3]) * u * 1.6F;
@@ -1185,10 +1217,10 @@ public final class MysteryUi implements MSoft {
     private void setup(FCanvas c) {
         int W = c.w();
         int H = c.h();
-        w.header(Tr.t("Новая ночь в особняке"));
+        w.header(Tr.t(p.map == 1 ? "Новая ночь на острове" : p.map == 2 ? "Новая ночь" : "Новая ночь в особняке"));
         int pw = Math.min(290, W - 12);
         int x = (W - pw) / 2;
-        int ph = Math.min(H - 30, 168);
+        int ph = Math.min(H - 30, 185);
         int y = Math.max(24, (H - ph) / 2 + 8);
         y = Math.min(y, H - ph - 3);
         w.sticker(x, y, pw, ph, KWid.PAPER);
@@ -1213,6 +1245,8 @@ public final class MysteryUi implements MSoft {
         p.sens = sv[row(c, x, yy, pw, Tr.t("Мышь"), sens, si)];
         yy += 17;
         p.mode = row(c, x, yy, pw, Tr.t("Режим"), modeNames(), p.mode);
+        yy += 17;
+        p.map = row(c, x, yy, pw, Tr.t("Карта"), mapNames(), p.map);
         int by = y + ph - 22;
         int half = (pw - 18) / 2;
         if (w.btn(Tr.t("Назад"), x + 6, by, half, 17, true, KWid.PAPER)) {
@@ -1274,7 +1308,8 @@ public final class MysteryUi implements MSoft {
                 Tr.t("Злодей может надеть шапку выбитого котика (E у тела) и притвориться им."),
                 Tr.t("После выбивания у злодея 5 секунд перезарядки, а из-за аллергии на перья он вскоре чихнёт — прислушивайся!"),
                 Tr.t("Кошачья мята заставляет танцевать, клубок укатывается от пинка, рыбка (E) ускоряет. Боты за ними бегают."),
-                Tr.t("Режимы: два злодея, последний герой, ночь без света, тараканьи бега.")};
+                Tr.t("Режимы: два злодея, последний герой, ночь без света, тараканьи бега."),
+                Tr.t("Остров с маяком: прилив заливает пляж — там скользко и медленно. Луч маяка выдаёт всех, на кого упал.")};
         int y = 31;
         int limit = 25 + ph - 24;
         helpPage = Math.max(0, Math.min(lines.length - 1, helpPage));
@@ -1895,7 +1930,7 @@ public final class MysteryUi implements MSoft {
         }
         c.fill(0, 31, W, H - 31, 0x70100C1C);
         w.sticker(x, y, pw, ph, KWid.PAPER);
-        w.centered(Tr.t("Котики в особняке (Tab)"), W / 2, y + 4, pw - 10, KWid.MUTED);
+        w.centered(Tr.t(g.map.id == 1 ? "Котики на острове (Tab)" : "Котики в особняке (Tab)"), W / 2, y + 4, pw - 10, KWid.MUTED);
         int yy = y + 16;
         for (int i = 0; i < MysteryGame.MAX; i++) {
             MysteryGame.Player q = g.players[i];
@@ -2011,6 +2046,7 @@ public final class MysteryUi implements MSoft {
             case MysteryGame.F_BLACKOUT -> Tr.t("Молния! Свет погас");
             case MysteryGame.F_LEFT -> a + Tr.t(" ушёл, его заменил бот");
             case MysteryGame.F_SPRINKLER -> Tr.t("В оранжерее включился полив");
+            case MysteryGame.F_TIDE -> Tr.t("Прилив! Пляж заливает водой");
             case MysteryGame.F_PEEL -> a + Tr.t(" поскользнулся на банане!");
             case MysteryGame.F_DISGUISE -> game.players[me].alive && g.phase == MysteryGame.PLAY ? "" : a + Tr.t(" переоделся в ") + b;
             default -> "";
