@@ -40,19 +40,6 @@ jobs:
           tail -n 40 server.log
           grep -q "Done (" server.log
 
-      - name: Client render test (headless Minecraft, software OpenGL)
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q xvfb libgl1-mesa-dri > /dev/null
-          mkdir -p run && printf "onboardAccessibility:false\nnarrator:0\n" > run/options.txt
-          export LIBGL_ALWAYS_SOFTWARE=1
-          timeout 1200 xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClient -Pfpstest=shots --no-daemon > client.log 2>&1 || true
-          grep -E "FPS |FPSTEST|FPSSHOT-DONE|Fluffy|Exception|ERROR|WARN.*miniconsole|Shader|shader|GameRendererMixin" client.log | grep -v "FPSSHOT \|/DEBUG\]" | head -150 || true
-          grep -q "FPSTEST DONE" client.log
-
-      - name: Client screenshots
-        if: always()
-        run: grep "FPSSHOT " client.log || true
-
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -61,7 +48,6 @@ jobs:
           path: |
             build.log
             server.log
-            client.log
             run/logs/latest.log
 
       - name: Upload jar

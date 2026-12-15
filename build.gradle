@@ -54,8 +54,6 @@ neoForge {
     runs {
         client {
             client()
-            // gradlew runClient -Pfpstest=shots — снимки 3D-игры для проверки в CI
-            systemProperty 'miniconsole.fpstest', (project.findProperty('fpstest') ?: 'off').toString()
             // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }

@@ -55,12 +55,4 @@ public class TvBlock extends HorizontalDirectionalBlock {
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext ctx) {
         return SHAPES.get(state.getValue(FACING));
     }
-
-    /** ПКМ по телевизору — запустить игру на весь экран (только на клиенте). */
-    @Override
-    protected net.minecraft.world.InteractionResult useWithoutItem(BlockState state, net.minecraft.world.level.Level level, BlockPos pos,
-                                                                   net.minecraft.world.entity.player.Player player, net.minecraft.world.phys.BlockHitResult hit) {
-        if (level.isClientSide) com.example.miniconsole.fps.client.FpsClientHooks.openGame();
-        return net.minecraft.world.InteractionResult.sidedSuccess(level.isClientSide);
-    }
 }

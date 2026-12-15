@@ -92,6 +92,3 @@ Mini Console: pastel CRT TVs with game consoles. Sit at the TV and play BedWars
 # stop your mod loading on the server for example.
 #[features.${mod_id}]
 #openGLVersion="[3.2,)"
-
-[[mixins]]
-config="${mod_id}.mixins.json"
