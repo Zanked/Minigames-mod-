@@ -84,6 +84,21 @@ final class RunBot {
                 return;
             }
         }
+        // свободно впереди: свернуть к призу или рыбкам в соседней полосе
+        if (skill > 0 && here >= reach * 1.6F && rnd.nextFloat() < (skill == 2 ? 0.6F : 0.3F)) {
+            for (RunTrack.Item it : g.track.items) {
+                float d = it.z - g.z;
+                if (g.taken(it) || d < 4 || d > 22 || Math.abs(it.lane - g.lane) != 1 || it.y > 1.2F) {
+                    continue;
+                }
+                if (it.kind != RunTrack.COIN || skill == 2) {
+                    if (freeAhead(g, it.lane) > d + 2) {
+                        g.move(it.lane - g.lane);
+                        return;
+                    }
+                }
+            }
+        }
         for (RunTrack.Obstacle o : g.track.obstacles) {
             boolean low = o.kind == RunTrack.BARRIER || o.kind == RunTrack.PILE || o.kind == RunTrack.ROLLER;
             if (o.lane != g.lane || g.smashed(o) || !low && o.kind != RunTrack.BAR) {

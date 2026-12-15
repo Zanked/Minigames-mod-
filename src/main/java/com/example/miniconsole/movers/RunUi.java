@@ -65,6 +65,9 @@ public final class RunUi implements MSoft {
     private int swipeX;
     private int swipeY;
     private float sockT;
+    private final java.util.Random botRnd = new java.util.Random();
+    private String sockFrom = "";
+    private float sockFromT;
     private final Meta.Chest chest = new Meta.Chest();
     private final java.util.Random chestRnd = new java.util.Random();
     private int chestBack = MENU;
@@ -372,6 +375,15 @@ public final class RunUi implements MSoft {
                     rivalBots[i].tick(rivals[i], step);
                     rivals[i].tick(step);
                     rivals[i].events = 0;
+                    // отстающий бот кидает носок в лидера (в тебя)
+                    RunGame rv = rivals[i];
+                    if (rv.socks > 0 && !rv.over && rv.countdown <= 0 && game.z > rv.z + 3 && botRnd.nextFloat() < step * 0.5F) {
+                        rv.socks--;
+                        game.sockHit();
+                        audio.sfx("out", 0.8F, 0.8F);
+                        sockFrom = names[i];
+                        sockFromT = 2.0F;
+                    }
                 }
             }
         }
@@ -1039,6 +1051,10 @@ public final class RunUi implements MSoft {
         }
         if (sockT > 0) {
             w.centeredS(Tr.t("Носок брошен!"), W / 2, H / 4 + 14, W - 20, KWid.WHITE);
+        }
+        sockFromT -= 1 / 60.0F;
+        if (sockFromT > 0 && sockFrom != null) {
+            w.centeredS(sockFrom + Tr.t(" кинул в тебя носок!"), W / 2, H / 4 + 26, W - 20, KWid.RED);
         }
     }
 

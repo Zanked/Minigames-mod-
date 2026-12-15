@@ -13,10 +13,10 @@ final class BoomBot {
     static final int NORMAL = 1;
     static final int HARD = 2;
     static final int MASTER = 3;
-    private static final float[] THINK = {0.34F, 0.2F, 0.1F, 0.07F};
+    private static final float[] THINK = {0.3F, 0.14F, 0.09F, 0.06F};
     /** Насколько заранее бот замечает взрыв. */
-    private static final float[] SIGHT = {1.3F, 2.0F, 2.7F, 3.0F};
-    private static final float[] BOMB_PAUSE = {2.6F, 1.1F, 0.35F, 0.35F};
+    private static final float[] SIGHT = {1.4F, 2.4F, 2.8F, 3.0F};
+    private static final float[] BOMB_PAUSE = {2.0F, 0.6F, 0.3F, 0.25F};
     private static final float NEVER = 99.0F;
     private static final float STALE = 6.0F;
 
@@ -419,7 +419,7 @@ final class BoomBot {
             }
         }
         // пинок: хлопушка рядом, а за ней по прямой соперник — толкнуть в него
-        if (p.kick && level >= HARD) {
+        if (p.kick && level >= NORMAL) {
             int d = kickLine(g, here);
             if (d != 0) {
                 target = -1;
@@ -486,7 +486,9 @@ final class BoomBot {
             crates += b == BoomGame.CRATE ? 1 : 0;
         }
         // сильные боты идут на соперника, когда ломать уже почти нечего или раунд затянулся
-        float hunt = level >= HARD ? (crates < 25 || g.time > 35 ? (level == MASTER ? 0.7F : 1.1F) : 0.15F) : 0.0F;
+        // охота: сильные идут на соперника рано, обычный — когда раунд затянулся
+        float hunt = level >= HARD ? (crates < 40 || g.time > 18 ? (level == MASTER ? 1.0F : 0.8F) : 0.35F)
+                : level == NORMAL ? (crates < 30 || g.time > 22 ? 0.55F : 0.1F) : 0.0F;
         if (g.mode == BoomGame.WAVES) {
             hunt = level >= NORMAL ? 0.3F : 0.1F;
         }
@@ -507,13 +509,17 @@ final class BoomBot {
                 continue;
             }
             float d = dist[c];
-            float score = -d * 1.0F + rnd.nextFloat() * (level == EASY ? 6.0F : level == NORMAL ? 2.0F : level == HARD ? 0.8F : 0.3F);
+            float score = -d * 1.0F + rnd.nextFloat() * (level == EASY ? 6.0F : level == NORMAL ? 1.2F : level == HARD ? 0.6F : 0.3F);
             if (hunt > 0 && g.mode != BoomGame.COINS) {
                 score -= Math.min(16.0F, enemyDistance(g, c)) * hunt;
             }
             float value = 0;
             if (g.item[c] != 0) {
-                value = g.item[c] == BoomGame.I_COIN ? 15 : 12;
+                int it = g.item[c];
+                // сильные жадно берут то, что делает их опаснее
+                boolean key = it == BoomGame.I_BOMB && p.bombs < 4 || it == BoomGame.I_FIRE && p.range < 5 || it == BoomGame.I_KICK && !p.kick
+                        || it == BoomGame.I_GLOVE || it == BoomGame.I_REMOTE;
+                value = it == BoomGame.I_COIN ? 15 : key && level >= HARD ? 18 : 12;
             }
             if (g.mode == BoomGame.CROWN) {
                 if (c == g.crownCell) {
@@ -574,7 +580,7 @@ final class BoomBot {
         // проверка отхода затирает волну — строим её заново от себя
         n = flood(g, me, here, danger, -1, p.speed());
         // отряд замкнут в углу и ломать нечего — идти в сторону соперника
-        if (pick < 0 || level >= HARD && pick == here && !wantBomb) {
+        if (pick < 0 || level >= NORMAL && pick == here && !wantBomb) {
             float near = 1.0E9F;
             for (int i = 0; i < n; i++) {
                 int c = queue[i];
@@ -605,12 +611,12 @@ final class BoomBot {
         dangerMap(g, trial, c, p.range, NEVER);
         int m = flood(g, me, c, trial, -1, p.speed() * 0.85F);
         // запас времени: у мастера больше — он не рискует ради коробки
-        float margin = level >= HARD ? 0.85F : 0.5F;
+        float margin = level >= HARD ? 0.6F : 0.5F;
         int safe = 0;
         for (int i = 0; i < m; i++) {
             if (trial[queue[i]] >= NEVER && dist[queue[i]] / p.speed() < BoomGame.FUSE - margin) {
                 // сильным ботам нужно хотя бы два укрытия: одно могут занять или перекрыть
-                if (++safe >= (level >= HARD ? 2 : 1)) {
+                if (++safe >= 1) {
                     return true;
                 }
             }
@@ -624,7 +630,7 @@ final class BoomBot {
      */
     private void findTraps(BoomGame g, BoomGame.Player p) {
         trapCell = -1;
-        if (level < HARD || level == HARD && rnd.nextFloat() > 0.25F) {
+        if (level < NORMAL || level == NORMAL && rnd.nextFloat() > 0.3F || level == HARD && rnd.nextFloat() > 0.6F) {
             return;
         }
         int active = 0;
@@ -634,7 +640,7 @@ final class BoomBot {
         if (active >= p.bombs) {
             return;
         }
-        int reach = 2;
+        int reach = level == MASTER ? 3 : 2;
         int hx = (int) p.x;
         int hz = (int) p.z;
         for (int i = 0; i < 4; i++) {
@@ -970,7 +976,7 @@ final class BoomBot {
                     if (g.sameSide(me, i) && i != me && o.alive && BoomGame.idx((int) o.x, (int) o.z) == t) {
                         v -= level >= HARD ? 20 : 0;
                     } else if (!g.sameSide(me, i) && o.alive && o.invuln <= 0 && BoomGame.idx((int) o.x, (int) o.z) == t) {
-                        v += level == EASY ? 3 : level == NORMAL ? 9 : 18;
+                        v += level == EASY ? 3 : level == NORMAL ? 12 : 18;
                         if (g.crownHolder == i) {
                             v += 20;
                         }
@@ -979,10 +985,10 @@ final class BoomBot {
             }
         }
         // мастер и ловкий «подпирают»: соперник в двух шагах от хлопушки
-        if (level >= HARD) {
+        if (level >= NORMAL) {
             float d = enemyDistance(g, c);
             if (d < 2.2F) {
-                v += 3;
+                v += level == MASTER ? 6 : level == HARD ? 4 : 2;
             }
         }
         return v;
