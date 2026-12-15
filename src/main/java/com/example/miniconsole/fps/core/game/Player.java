@@ -36,6 +36,8 @@ public final class Player {
     public float respawnIn;
     public float deathTime;
     public int lastAttacker = -1;
+    /** Когда последний раз получил урон (время матча). */
+    public float lastHurtTime = -100;
     public float deathYaw;
 
     // оружие

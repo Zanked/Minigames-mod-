@@ -143,6 +143,7 @@ public final class BotBrain {
             return;
         }
         act(in, dt);
+        if (STATS && in.fire && p.nextAttack <= 0 && p.weapon().gun() && p.cur() != null && p.cur().ammo > 0) TASKSHOTS.merge(task.name() + (throwStrength >= 0 ? "/throw" : ""), 1L, Long::sum);
     }
 
     // ================================================================== восприятие
@@ -164,8 +165,11 @@ public final class BotBrain {
             boolean see = false;
             if (!blind && inFov && dist < 140) {
                 float hy = o.y + o.height() - 0.2f, cy = o.y + o.height() * 0.6f;
-                see = (m.map.world.clear(ex, ey, ez, o.x, hy, o.z, hit) && !m.smokeBlocks(ex, ey, ez, o.x, hy, o.z))
-                        || (m.map.world.clear(ex, ey, ez, o.x, cy, o.z, hit) && !m.smokeBlocks(ex, ey, ez, o.x, cy, o.z));
+                boolean hv = m.map.world.clear(ex, ey, ez, o.x, hy, o.z, hit) && !m.smokeBlocks(ex, ey, ez, o.x, hy, o.z);
+                boolean bv = m.map.world.clear(ex, ey, ez, o.x, cy, o.z, hit) && !m.smokeBlocks(ex, ey, ez, o.x, cy, o.z);
+                headVis[o.id] = hv;
+                bodyVis[o.id] = bv;
+                see = hv || bv;
                 // присевшего вдалеке за низким укрытием заметить сложнее
                 if (see && dist > 35 && o.crouch > 0.5f && rng.nextFloat() < 0.35f) see = was;
             }
@@ -261,6 +265,9 @@ public final class BotBrain {
             if (!visible[o.id] || !o.alive) continue;
             if (m.time - spotted[o.id] < reactionTime(o)) continue;
             float d = MathUtil.dist(p.x, p.y, p.z, o.x, o.y, o.z);
+            // слишком далеко для своего оружия: не ввязываемся, если он сам по нам не стреляет
+            boolean shotAtUs = p.lastAttacker == o.id && m.time - p.lastHurtTime < 2.5f;
+            if (d > engageRange(p) && !shotAtUs && !(o == target && m.time - targetSince < 0.6f)) continue;
             float facing = MathUtil.wrap(MathUtil.yawOf(o.x - p.x, o.z - p.z) - p.yaw);
             float score = d + Math.abs(facing) * 6f - (o.health < 40 ? 6 : 0) - (o == target ? 8 : 0);
             if (score < bs) {
@@ -269,6 +276,20 @@ public final class BotBrain {
             }
         }
         return best;
+    }
+
+    /** Дальность, на которой есть смысл стрелять из текущего оружия. */
+    private float engageRange(Player q) {
+        Weapon w = q.slots[0] != null ? q.slots[0].w : q.slots[1] != null ? q.slots[1].w : Weapon.KNIFE;
+        float r = switch (w.cat) {
+            case PISTOL -> w == Weapon.DEAGLE || w == Weapon.REVOLVER ? 40f : 26f;
+            case SMG -> 34f;
+            case SHOTGUN -> 17f;
+            case RIFLE -> 58f;
+            case SNIPER -> 140f;
+            default -> 20f;
+        };
+        return r * (0.85f + sk.patience * 0.3f);
     }
 
     private float reactionTime(Player o) {
@@ -716,7 +737,9 @@ public final class BotBrain {
         float decay = (float) Math.exp(-dt * (2.2f + sk.sprayControl * 3f));
         errYaw *= decay;
         errPitch *= decay;
-        float ty = aimHead ? t.y + t.height() - 0.2f : t.y + t.height() * 0.62f;
+        // целимся в то, что видно: из-за укрытия торчит только голова — значит, в голову
+        boolean head = aimHead ? headVis[t.id] || !bodyVis[t.id] : !bodyVis[t.id] && headVis[t.id];
+        float ty = head ? t.y + t.height() - 0.2f : t.y + t.height() * 0.62f;
         // упреждение по скорости (люди тоже ведут цель)
         float lead = 0.04f + sk.reaction * 0.1f;
         lookAt(t.x + t.vx * lead, ty, t.z + t.vz * lead);
@@ -746,7 +769,16 @@ public final class BotBrain {
                 in.fire = true;
                 in.firePressed = p.nextAttack <= 0;
             }
-            if (p.nextAttack <= 0 && p.cur().ammo > 0) burstShots++;
+            if (p.nextAttack <= 0 && p.cur().ammo > 0) {
+                burstShots++;
+                if (STATS) {
+                    int db = d < 10 ? 0 : d < 20 ? 1 : d < 35 ? 2 : 3;
+                    SHOTS[db]++;
+                    if (p.speedNow > 1.5f) MOVING[db]++;
+                    ERR[db] += angErr / Math.max(1e-4f, tolerance);
+                    SPREAD[db] += m.combat.spread(p) * d;
+                }
+            }
         }
         // стрейф между очередями, присед при стрельбе издалека
         strafeTimer -= dt;
@@ -1192,6 +1224,12 @@ public final class BotBrain {
         return p.name + " " + task + (route != null ? " route=" + route.name + "#" + routeIdx : "") + " hp=" + p.health
                 + " w=" + p.weapon() + String.format(java.util.Locale.ROOT, " @%.0f,%.0f", p.x, p.z) + (target != null ? " -> " + target.name : "");
     }
+
+    public static boolean STATS;
+    private final boolean[] headVis = new boolean[16], bodyVis = new boolean[16];
+    public static final java.util.Map<String, Long> TASKSHOTS = new java.util.TreeMap<>();
+    public static final long[] SHOTS = new long[4], MOVING = new long[4];
+    public static final double[] ERR = new double[4], SPREAD = new double[4];
 
     /** Название зоны по ключу маршрута (для фраз по рации). */
     private String zoneTitle(String key) {

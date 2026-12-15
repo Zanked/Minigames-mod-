@@ -455,6 +455,7 @@ public final class Match implements Physics.Events {
             attacker.roundDamage += hpLoss;
             if (v.id < 16) v.damageTo[attacker.id] += hpLoss;
             v.lastAttacker = attacker.id;
+            v.lastHurtTime = time;
         }
         GameEvent e = event(GameEvent.Type.HIT, hx, hy, hz, v.id);
         e.other = attacker == null ? -1 : attacker.id;
