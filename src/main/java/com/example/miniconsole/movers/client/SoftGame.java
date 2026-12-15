@@ -163,8 +163,8 @@ public abstract class SoftGame {
     /** Кадр дольше ~14 мс — чуть меньше пикселей; быстро — понемногу обратно к полному разрешению. */
     private void adapt(float ms) {
         frameMs += (ms - frameMs) * 0.1F;
-        if (frameMs > 14.0F && quality > 0.5F) {
-            quality = Math.max(0.5F, quality - 0.05F);
+        if (frameMs > 14.0F && quality > 0.4F) {
+            quality = Math.max(0.4F, quality - (frameMs > 22.0F ? 0.1F : 0.05F));
             frameMs = 10.0F;
         } else if (frameMs < 7.0F && quality < 1.0F) {
             quality = Math.min(1.0F, quality + 0.01F);

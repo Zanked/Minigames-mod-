@@ -148,7 +148,6 @@ final class MysteryMap {
     /** Где могут лежать монетки. */
     int[] coinCells = new int[0];
     /** Видимость кусков: для куска (уровень, tx, tz) — список видимых кусков (уровень * TW * TD + tz * TW + tx). */
-    int[][] pvs;
 
     static int idx(int l, int x, int z) {
         return (l * D + z) * W + x;
@@ -180,7 +179,6 @@ final class MysteryMap {
         build();
         rooms();
         coins();
-        computePvs();
     }
 
     // ------------------------------------------------------------------ планировка
@@ -409,7 +407,7 @@ final class MysteryMap {
         // гостиная
         putRect(L, 7, 18, 10, 18, F_SOFA, 0, SOLID);
         putRect(L, 8, 20, 9, 20, F_COFFEE, 0, SOLID);
-        putRect(L, 13, 23, 15, 24, F_PIANO, 3, SOLID);
+        putRect(L, 14, 23, 15, 24, F_PIANO, 3, SOLID);
         putRect(L, 11, 14, 14, 14, F_SHELF, 0, TALL);
         put(L, 6, 22, F_ARMCHAIR, 1, SOLID);
         put(L, 16, 14, F_POT, 0, SOLID);
@@ -661,6 +659,9 @@ final class MysteryMap {
         if (k == FLOOR || k == GRASS) {
             return base(l);
         }
+        if ((k == SOLID || k == TALL) && !Float.isNaN(fp[c * 4]) && !inFurniture(c, px, pz)) {
+            return base(l);
+        }
         if (k == STAIR) {
             Stair s = stairs.get(stairId[c]);
             float t = (pz - s.zEdge) * s.dir / s.len;
@@ -681,6 +682,72 @@ final class MysteryMap {
             }
         }
         return -1;
+    }
+
+    /** Настоящий контур мебели в клетке (x0, z0, x1, z1 в долях клетки); NaN — вся клетка. */
+    final float[] fp = new float[LV * W * D * 4];
+
+    {
+        java.util.Arrays.fill(fp, Float.NaN);
+    }
+
+    /**
+     * Контуры мебели по её модели: столкновения совпадают с тем, что видно (ствол дерева, фонарь, часы, пианино).
+     * Коробки: x0, y0, z0, x1, y1, z1, уровень (мировые координаты).
+     */
+    void setFootprints(java.util.List<float[]> boxes) {
+        for (int c = 0; c < kind.length; c++) {
+            if (kind[c] != SOLID && kind[c] != TALL || furn[c] == F_NONE) {
+                continue;
+            }
+            int l = lvlOf(c);
+            int x = xOf(c);
+            int z = zOf(c);
+            float fb = base(l);
+            float ax = 9;
+            float az = 9;
+            float bx = -9;
+            float bz = -9;
+            for (float[] b : boxes) {
+                if (b[6] != l || b[1] > fb + 1.0F || b[4] < fb + 0.08F) {
+                    continue;
+                }
+                float x0 = Math.max(x, b[0]);
+                float z0 = Math.max(z, b[2]);
+                float x1 = Math.min(x + 1, b[3]);
+                float z1 = Math.min(z + 1, b[5]);
+                if (x1 - x0 < 0.01F || z1 - z0 < 0.01F) {
+                    continue;
+                }
+                ax = Math.min(ax, x0 - x);
+                az = Math.min(az, z0 - z);
+                bx = Math.max(bx, x1 - x);
+                bz = Math.max(bz, z1 - z);
+            }
+            if (bx <= ax || bz <= az) {
+                continue;
+            }
+            // крошечный зазор у края клетки не оставляем: в щель шириной в пару сантиметров всё равно не пройти
+            fp[c * 4] = ax < 0.12F ? 0 : ax;
+            fp[c * 4 + 1] = az < 0.12F ? 0 : az;
+            fp[c * 4 + 2] = bx > 0.88F ? 1 : bx;
+            fp[c * 4 + 3] = bz > 0.88F ? 1 : bz;
+        }
+    }
+
+    /** Ступени или проём над ними (у марша по бокам стенки и перила). */
+    private boolean stairy(int c) {
+        return kind[c] == STAIR || kind[c] == VOID && stairId[c] >= 0;
+    }
+
+    /** Точка внутри мебели клетки (с учётом контура). */
+    boolean inFurniture(int c, float px, float pz) {
+        if (Float.isNaN(fp[c * 4])) {
+            return true;
+        }
+        float lx = px - xOf(c);
+        float lz = pz - zOf(c);
+        return lx >= fp[c * 4] && lx <= fp[c * 4 + 2] && lz >= fp[c * 4 + 1] && lz <= fp[c * 4 + 3];
     }
 
     /** Тело для движения: игроки и боты. */
@@ -733,16 +800,45 @@ final class MysteryMap {
         int x1 = (int) Math.floor(px + b.r);
         int z0 = (int) Math.floor(pz - b.r);
         int z1 = (int) Math.floor(pz + b.r);
+        // лестница огорожена с боков стенкой: круг тела не может пересечь границу «ступени | пол» по x
+        if (b.lvl >= 0 && b.lvl < LV) {
+            for (int z = z0; z <= z1; z++) {
+                float dz = pz < z ? z - pz : pz > z + 1 ? pz - z - 1 : 0;
+                for (int x = x0; x < x1; x++) {
+                    float dx = px - (x + 1);
+                    if (dx * dx + dz * dz >= b.r * b.r || !inside(x, z) || !inside(x + 1, z)) {
+                        continue;
+                    }
+                    if (stairy(idx(b.lvl, x, z)) != stairy(idx(b.lvl, x + 1, z))) {
+                        return true;
+                    }
+                }
+            }
+        }
         for (int z = z0; z <= z1; z++) {
             for (int x = x0; x <= x1; x++) {
-                // ближайшая к центру точка клетки
-                float qx = Math.max(x, Math.min(x + 1, px));
-                float qz = Math.max(z, Math.min(z + 1, pz));
+                // ближайшая к центру точка клетки (у мебели — её настоящего контура)
+                float cx0 = x;
+                float cz0 = z;
+                float cx1 = x + 1;
+                float cz1 = z + 1;
+                if (inside(x, z) && b.lvl >= 0 && b.lvl < LV) {
+                    int c = idx(b.lvl, x, z);
+                    if ((kind[c] == SOLID || kind[c] == TALL) && !Float.isNaN(fp[c * 4])) {
+                        cx0 = x + fp[c * 4];
+                        cz0 = z + fp[c * 4 + 1];
+                        cx1 = x + fp[c * 4 + 2];
+                        cz1 = z + fp[c * 4 + 3];
+                    }
+                }
+                float qx = Math.max(cx0, Math.min(cx1, px));
+                float qz = Math.max(cz0, Math.min(cz1, pz));
                 float ddx = px - qx;
                 float ddz = pz - qz;
                 if (ddx * ddx + ddz * ddz >= b.r * b.r) {
                     continue;
                 }
+
                 if (standLevel(b.lvl, Math.max(x + 0.01F, Math.min(x + 0.99F, qx)), Math.max(z + 0.01F, Math.min(z + 0.99F, qz)), b.y) < 0) {
                     return true;
                 }
@@ -768,7 +864,7 @@ final class MysteryMap {
         }
         int c = idx(l, x, z);
         byte k = kind[c];
-        return k == FLOOR || k == GRASS || k == STAIR || k == SOLID || k == WINDOW || k == FENCE || k == VOID && stairId[c] >= 0;
+        return k == FLOOR || k == GRASS || k == STAIR || k == SOLID || k == FENCE || k == VOID && stairId[c] >= 0;
     }
 
     /** Простреливается ли клетка струёй/подушкой (окна и высокая мебель — нет). */
@@ -873,6 +969,10 @@ final class MysteryMap {
                 if (d >= 4 && (!navOpen(idx(l, tx, z)) || !navOpen(idx(l, x, tz)))) {
                     continue;
                 }
+                // и не срезать угол лестничной стенки
+                if (d >= 4 && (kind[idx(l, tx, z)] == STAIR || kind[idx(l, x, tz)] == STAIR)) {
+                    continue;
+                }
                 int tl = -1;
                 int t = -1;
                 for (int k = 0; k < 3 && t < 0; k++) {
@@ -894,6 +994,10 @@ final class MysteryMap {
                     continue;
                 }
                 if (d >= 4 && kind[t] == STAIR) {
+                    continue;
+                }
+                // на лестницу и с неё — только с концов марша (по бокам стенки)
+                if (DX8[d] != 0 && (kind[t] == STAIR) != (kind[c] == STAIR)) {
                     continue;
                 }
                 navDist[t] = navDist[c] + 1;
@@ -944,158 +1048,6 @@ final class MysteryMap {
         return (l * TD + tz) * TW + tx;
     }
 
-    /** Луч видимости проходит сквозь клетку. */
-    private boolean pvsOpen(int l, int x, int z) {
-        if (!inside(x, z)) {
-            return false;
-        }
-        int c = idx(l, x, z);
-        byte k = kind[c];
-        if (k == FLOOR || k == GRASS || k == STAIR || k == SOLID || k == FENCE || k == WINDOW) {
-            return true;
-        }
-        return k == VOID && (stairId[c] >= 0 || l == 2 && outdoor[idx(1, x, z)]);
-    }
-
-    /**
-     * Таблица видимости кусков 4x4: из нескольких точек каждого куска во все стороны пускаем лучи и отмечаем все
-     * куски, через которые луч прошёл, и тот, где упёрся (там стена или шкаф). Сквозь проёмы лестниц луч заглядывает
-     * на соседний этаж, со второго этажа из окна — во двор. Потом таблица расширяется на соседние куски: предметы
-     * на границе кусков и толщина стен не теряются.
-     */
-    private void computePvs() {
-        int n = LV * TW * TD;
-        boolean[][] vis = new boolean[n][n];
-        int rays = 192;
-        float[] cs = new float[rays];
-        float[] sn = new float[rays];
-        for (int i = 0; i < rays; i++) {
-            cs[i] = (float) Math.cos(i * Math.PI * 2 / rays);
-            sn[i] = (float) Math.sin(i * Math.PI * 2 / rays);
-        }
-        float[][] pts = {{0.5F, 0.5F}, {3.5F, 0.5F}, {0.5F, 3.5F}, {3.5F, 3.5F}, {2.0F, 2.0F}, {2.0F, 0.5F}, {0.5F, 2.0F}, {3.5F, 2.0F}, {2.0F, 3.5F}};
-        for (int l = 0; l < LV; l++) {
-            for (int t = 0; t < TW * TD; t++) {
-                int ta = l * TW * TD + t;
-                vis[ta][ta] = true;
-                int tx = t % TW;
-                int tz = t / TW;
-                for (float[] pt : pts) {
-                    float ox = tx * TILE + pt[0];
-                    float oz = tz * TILE + pt[1];
-                    if (!pvsOpen(l, (int) ox, (int) oz)) {
-                        // точка в стене: сдвинуться к ближайшей открытой клетке куска
-                        boolean found = false;
-                        for (int dz = 0; dz < TILE && !found; dz++) {
-                            for (int dx = 0; dx < TILE && !found; dx++) {
-                                if (pvsOpen(l, tx * TILE + dx, tz * TILE + dz)) {
-                                    ox = tx * TILE + dx + 0.5F;
-                                    oz = tz * TILE + dz + 0.5F;
-                                    found = true;
-                                }
-                            }
-                        }
-                        if (!found) {
-                            continue;
-                        }
-                    }
-                    for (int r = 0; r < rays; r++) {
-                        float x = ox;
-                        float z = oz;
-                        for (int step = 0; step < 90; step++) {
-                            x += cs[r] * 0.45F;
-                            z += sn[r] * 0.45F;
-                            int xi = (int) Math.floor(x);
-                            int zi = (int) Math.floor(z);
-                            if (!inside(xi, zi)) {
-                                break;
-                            }
-                            int tb = l * TW * TD + (zi / TILE) * TW + xi / TILE;
-                            vis[ta][tb] = true;
-                            int c = idx(l, xi, zi);
-                            if (l == 2 && outdoor[idx(1, xi, zi)]) {
-                                vis[ta][TW * TD + (zi / TILE) * TW + xi / TILE] = true;
-                            }
-                            if (kind[c] == VOID && stairId[c] >= 0 && l > 0) {
-                                vis[ta][(l - 1) * TW * TD + (zi / TILE) * TW + xi / TILE] = true;
-                            }
-                            if (kind[c] == STAIR && l + 1 < LV) {
-                                vis[ta][(l + 1) * TW * TD + (zi / TILE) * TW + xi / TILE] = true;
-                            }
-                            if (!pvsOpen(l, xi, zi)) {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // расширить на соседние куски того же этажа
-        boolean[][] grown = new boolean[n][n];
-        for (int a = 0; a < n; a++) {
-            for (int b = 0; b < n; b++) {
-                if (!vis[a][b]) {
-                    continue;
-                }
-                int lb = b / (TW * TD);
-                int bt = b % (TW * TD);
-                int bx = bt % TW;
-                int bz = bt / TW;
-                for (int dz = -1; dz <= 1; dz++) {
-                    for (int dx = -1; dx <= 1; dx++) {
-                        int nx = bx + dx;
-                        int nz = bz + dz;
-                        if (nx >= 0 && nz >= 0 && nx < TW && nz < TD) {
-                            int u = lb * TW * TD + nz * TW + nx;
-                            grown[a][u] = true;
-                            grown[u][a] = true;
-                        }
-                    }
-                }
-            }
-        }
-        vis = grown;
-        // между этажами — через лестничные проёмы
-        boolean[][] base = new boolean[n][];
-        for (int i = 0; i < n; i++) {
-            base[i] = vis[i].clone();
-        }
-        for (Stair s : stairs) {
-            for (int k = 0; k < s.len + 1; k++) {
-                int z = s.dir > 0 ? s.zEdge + k : s.zEdge - 1 - k;
-                z = Math.max(0, Math.min(D - 1, z));
-                for (int x = s.x0; x <= s.x1; x++) {
-                    int lo = tileOf(s.lvl, x + 0.5F, z + 0.5F);
-                    int hi = tileOf(s.lvl + 1, x + 0.5F, z + 0.5F);
-                    for (int t = 0; t < n; t++) {
-                        if (base[t][lo]) {
-                            for (int u = 0; u < n; u++) {
-                                if (base[hi][u]) {
-                                    vis[t][u] = true;
-                                    vis[u][t] = true;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        pvs = new int[n][];
-        for (int i = 0; i < n; i++) {
-            int c = 0;
-            for (int j = 0; j < n; j++) {
-                c += vis[i][j] ? 1 : 0;
-            }
-            int[] list = new int[c];
-            c = 0;
-            for (int j = 0; j < n; j++) {
-                if (vis[i][j]) {
-                    list[c++] = j;
-                }
-            }
-            pvs[i] = list;
-        }
-    }
 
     /** Комната (индекс в rooms, rooms.size() — двор) или -1. */
     int roomAt(int l, float x, float z) {

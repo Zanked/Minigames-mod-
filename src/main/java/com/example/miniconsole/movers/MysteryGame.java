@@ -1184,11 +1184,16 @@ final class MysteryGame {
         byte k = map.kind[c];
         float fl = MysteryMap.base(l);
         switch (k) {
-            case MysteryMap.WALL, MysteryMap.WINDOW, MysteryMap.TALL -> {
+            case MysteryMap.WALL, MysteryMap.WINDOW -> {
                 return true;
             }
+            case MysteryMap.TALL -> {
+                if (map.inFurniture(c, x, z)) {
+                    return true;
+                }
+            }
             case MysteryMap.SOLID -> {
-                if (y - fl < 0.8F) {
+                if (y - fl < 0.8F && map.inFurniture(c, x, z)) {
                     return true;
                 }
             }

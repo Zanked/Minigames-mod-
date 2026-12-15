@@ -12,18 +12,23 @@ import java.util.List;
 final class MysteryView {
     private static MysteryMap MAP;
     private static MysteryArt ART;
+    private static MysteryVis VIS;
 
-    static MysteryMap map() {
+    /** Особняк (вместе с моделями: по ним строятся контуры мебели для столкновений). */
+    static synchronized MysteryMap map() {
         if (MAP == null) {
-            MAP = new MysteryMap();
+            MysteryMap m = new MysteryMap();
+            MysteryArt a = new MysteryArt(m);
+            m.setFootprints(a.furnBoxes);
+            VIS = new MysteryVis(m, a);
+            MAP = m;
+            ART = a;
         }
         return MAP;
     }
 
     static MysteryArt art() {
-        if (ART == null) {
-            ART = new MysteryArt(map());
-        }
+        map();
         return ART;
     }
 
@@ -199,7 +204,7 @@ final class MysteryView {
         r.far = 34;
         r.begin(w, h, ex, ey, ez, yaw, pitch, 74);
         // луна: круглый диск в небе
-        if (outdoors || windowNear(map, xi, zi) || my.spirit) {
+        if (outdoors) {
             float lx = -0.5F;
             float ly = 0.5F;
             float lz = 0.7F;
@@ -208,18 +213,19 @@ final class MysteryView {
             disc(ex + lx / ln * 29.9F + 0.4F, ey + ly / ln * 29.9F + 0.5F, ez + lz / ln * 29.9F, 0.45F, 0xCFC8EE, rx0(yaw), rz0(yaw));
         }
         // ---- особняк
-        boolean all = my.spirit && (!inside || outdoors || !roomy(map, eyeL, xi, zi));
-        int tile = MysteryMap.tileOf(eyeL, ex, ez);
+        int eyeCell = inside ? MysteryMap.idx(eyeL, xi, zi) : -1;
+        int[] visTiles = eyeCell >= 0 && !NO_PVS ? VIS.tiles[eyeCell] : null;
+        boolean all = visTiles == null;
         float far2 = (r.far + 4) * (r.far + 4);
         nVis = 0;
-        if (all || !inside || NO_PVS) {
+        if (all) {
             for (int l = 0; l < MysteryMap.LV; l++) {
                 for (MMesh mm : art.tiles[l]) {
                     collect(mm, ex, ez, far2);
                 }
             }
         } else {
-            for (int v : map.pvs[tile]) {
+            for (int v : visTiles) {
                 int l = v / (MysteryMap.TW * MysteryMap.TD);
                 int tt = v % (MysteryMap.TW * MysteryMap.TD);
                 collect(art.tiles[l][tt], ex, ez, far2);
@@ -241,7 +247,7 @@ final class MysteryView {
         for (int i = 0; i < nVis; i++) {
             vis[i].drawStatic(r, MRaster.CULL);
         }
-        if ((outdoors || all || eyeL == 1 && windowNear(map, xi, zi)) && r.sphere(art.exterior.bx, art.exterior.by, art.exterior.bz, art.exterior.br)) {
+        if ((outdoors || all) && r.sphere(art.exterior.bx, art.exterior.by, art.exterior.bz, art.exterior.br)) {
             art.exterior.drawStatic(r, MRaster.CULL);
         }
         float rx = (float) Math.cos(yaw);
@@ -374,18 +380,6 @@ final class MysteryView {
         return k == MysteryMap.FLOOR || k == MysteryMap.GRASS || k == MysteryMap.STAIR || k == MysteryMap.SOLID;
     }
 
-    private static boolean windowNear(MysteryMap map, int x, int z) {
-        for (int dz = -6; dz <= 6; dz += 2) {
-            for (int dx = -6; dx <= 6; dx += 2) {
-                int xx = x + dx;
-                int zz = z + dz;
-                if (MysteryMap.inside(xx, zz) && map.kind[MysteryMap.idx(1, xx, zz)] == MysteryMap.WINDOW) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
 
     /** Для проверок: рисовать всё без таблицы видимости. */
     static boolean NO_PVS;

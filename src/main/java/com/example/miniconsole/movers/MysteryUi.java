@@ -760,6 +760,11 @@ public final class MysteryUi implements MSoft {
         int W = c.w();
         int H = c.h();
         float k = RunUi.fullRes(scale, W, H);
+        // 3D от первого лица: не больше ~1 млн пикселей (дальше кадр растягивается со сглаживанием) — плавно и на больших экранах
+        float maxPix = 1.0E6F;
+        if (W * k * H * k > maxPix) {
+            k = (float) Math.sqrt(maxPix / ((float) W * H));
+        }
         MysteryGame shown = game != null ? game : demo;
         boolean ready = game == null || game.players[me].here;
         if (ready && shown != null) {
@@ -1125,6 +1130,29 @@ public final class MysteryUi implements MSoft {
             c.fill(W - 3, 3, 3, H - 6, col);
         }
         MysteryGame.Player my = g.players[me];
+        // в укрытии: по краям экрана листья / ткань штор / шарики
+        if (my.alive && g.onHideSpot(my)) {
+            int hc = MysteryMap.idx(my.b.lvl, (int) Math.floor(my.b.x), (int) Math.floor(my.b.z));
+            int f = g.map.furn[hc];
+            int col = f == MysteryMap.F_CURTAIN ? 0x8A1E2A : f == MysteryMap.F_BUSH ? 0x2E5A34 : f == MysteryMap.F_BOXES ? 0x9A7048 : 0x9A6AC8;
+            int band = Math.max(6, Math.min(W, H) / 7);
+            for (int k = 0; k < 4; k++) {
+                int a = (my.hidden ? 0xB0 : 0x60) * (4 - k) / 4;
+                int b = band * (k + 1) / 4;
+                c.fill(0, 0, W, b, (a << 24) | col);
+                c.fill(0, H - b, W, b, (a << 24) | col);
+                c.fill(0, b, b, H - 2 * b, (a << 24) | col);
+                c.fill(W - b, b, b, H - 2 * b, (a << 24) | col);
+            }
+            if (f == MysteryMap.F_BALLPIT) {
+                int[] balls = {0xFFF08AB4, 0xFF9FE0B8, 0xFFF7D774, 0xFFE2554F, 0xFF8CC8F0};
+                for (int k = 0; k < 24; k++) {
+                    int x = (k * 97) % W;
+                    int y = H - 4 - (k * 37) % Math.max(1, band);
+                    c.fill(x, y, 6, 6, balls[k % balls.length]);
+                }
+            }
+        }
         if (my.wetT > 0 && my.alive) {
             // капли на «объективе»
             for (int k = 0; k < 10; k++) {

@@ -22,11 +22,11 @@ final class MysteryBot {
     private static final float[] TURN = {7.0F, 8.5F, 10.5F, 12.5F};
     /** Подозрение, после которого детектив решается стрелять. */
     /** Пауза злодея между нападениями (новички не устраивают резню). */
-    private static final float[] KILL_GAP = {16, 9, 4, 0};
+    private static final float[] KILL_GAP = {20, 11, 6, 2};
     private static final float[] GUN_RUMOR = {14, 11, 9, 7};
     private static final float[] LEAD = {0.45F, 0.6F, 0.75F, 0.95F};
     /** Шанс разглядеть замах подушкой. */
-    private static final float[] NOTICE = {0.4F, 0.4F, 0.4F, 0.5F};
+    private static final float[] NOTICE = {0.5F, 0.5F, 0.55F, 0.6F};
     private static final float[] SURE = {70, 85, 100, 110};
 
     private static final int M_COIN = 0;

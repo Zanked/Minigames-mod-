@@ -95,9 +95,25 @@ final class MysteryArt {
         int tx = Math.max(0, Math.min(MysteryMap.TW - 1, (int) Math.floor(x) / MysteryMap.TILE));
         int tz = Math.max(0, Math.min(MysteryMap.TD - 1, (int) Math.floor(z) / MysteryMap.TILE));
         cur = tiles[l][tz * MysteryMap.TW + tx];
+        curTile = l * MysteryMap.TW * MysteryMap.TD + tz * MysteryMap.TW + tx;
         curLvl = l;
         curRoom = room;
         curOut = out;
+        anchor(l, (int) Math.floor(x), (int) Math.floor(z));
+    }
+
+    /** Какие клетки «держат» геометрию каждого куска: кусок рисуется, если видна хоть одна его клетка. */
+    final java.util.BitSet[] anchors = new java.util.BitSet[MysteryMap.LV * MysteryMap.TW * MysteryMap.TD];
+    private int curTile;
+
+    private void anchor(int l, int x, int z) {
+        if (!MysteryMap.inside(x, z) || l < 0 || l >= MysteryMap.LV) {
+            return;
+        }
+        if (anchors[curTile] == null) {
+            anchors[curTile] = new java.util.BitSet();
+        }
+        anchors[curTile].set(MysteryMap.idx(l, x, z));
     }
 
     // ------------------------------------------------------------------ примитивы со светом
@@ -422,8 +438,11 @@ final class MysteryArt {
             float top = out && l == 1 ? 2 * MysteryMap.H : MysteryMap.CEIL;
             if (win) {
                 wallPart(d, x, z, fx, fz, b0, 0.0F, 0.9F, nxn, nzn, out ? p[0] : p[2], 0);
+                if (!out) {
+                    wallPart(d, x, z, fx, fz, b0, 0.9F, 0.98F, nxn, nzn, p[3], 0.025F);
+                }
                 wallPart(d, x, z, fx, fz, b0, 2.3F, top, nxn, nzn, out ? p[1] : p[0], 0);
-                windowFrame(d, x, z, fx, fz, b0, nxn, nzn, out);
+                windowFace(d, x, z, fx, fz, b0, nxn, nzn, out, l);
                 if (out && l == 1) {
                     upperFacade(d, x, z, fx, fz, nxn, nzn, p);
                 }
@@ -461,6 +480,13 @@ final class MysteryArt {
 
     /** Полоса стены по высоте y0..y1 на грани (на всю ширину клетки), out — вынос от стены (бордюры). */
     private void wallPart(int d, int x, int z, float fx, float fz, float b0, float y0, float y1, float nx, float nz, int col, float out) {
+        // заходим чуть под пол и за потолок: на стыках не остаётся щелей
+        if (y0 <= 0.001F) {
+            y0 = -0.04F;
+        }
+        if (Math.abs(y1 - MysteryMap.CEIL) < 0.001F) {
+            y1 = MysteryMap.CEIL + 0.04F;
+        }
         if (d <= 1) {
             float px = fx + nx * out;
             quad(px, b0 + y0, z, px, b0 + y0, z + 1, px, b0 + y1, z + 1, px, b0 + y1, z, nx, 0, 0, col, false);
@@ -486,31 +512,57 @@ final class MysteryArt {
         }
     }
 
-    private void windowFrame(int d, int x, int z, float fx, float fz, float b0, float nx, float nz, boolean out) {
+    /**
+     * Окно в плоскости стены: стекло (изнутри — ночное, тёмно-синее с бликом, снаружи — тёплый свет или темнота),
+     * рама с подоконником и переплётом. Без сквозной «норы» в толще стены.
+     */
+    private void windowFace(int d, int x, int z, float fx, float fz, float b0, float nx, float nz, boolean out, int l) {
         int frame = out ? 0xE8E0D8 : 0x5A3A28;
-        // откосы (толщина стены) — по краям клетки
-        for (int s = 0; s < 2; s++) {
-            if (d <= 1) {
-                float zz = z + s;
-                quad(x, b0 + 0.9F, zz, x + 1, b0 + 0.9F, zz, x + 1, b0 + 2.3F, zz, x, b0 + 2.3F, zz, 0, 0, s == 0 ? 1 : -1, shade(frame, 0.8F), false);
-            } else {
-                float xx = x + s;
-                quad(xx, b0 + 0.9F, z, xx, b0 + 0.9F, z + 1, xx, b0 + 2.3F, z + 1, xx, b0 + 2.3F, z, s == 0 ? 1 : -1, 0, 0, shade(frame, 0.8F), false);
-            }
+        boolean litWin = out && ((x * 7 + z * 5 + l) % 3) != 0;
+        int glassLo = out ? (litWin ? 0xF2C878 : 0x262640) : 0x161C38;
+        int glassHi = out ? (litWin ? 0xFFDC96 : 0x30304C) : 0x243058;
+        float y0 = b0 + 0.9F;
+        float y1 = b0 + 2.3F;
+        float ym = b0 + 1.6F;
+        // стекло чуть утоплено, рама выступает
+        float g = 0.004F;
+        pane(d, x, z, fx, fz, nx, nz, g, y0, ym, 0.0F, 1.0F, glassLo);
+        pane(d, x, z, fx, fz, nx, nz, g, ym, y1, 0.0F, 1.0F, glassHi);
+        if (!out) {
+            // блик луны по диагонали
+            pane(d, x, z, fx, fz, nx, nz, g + 0.002F, ym + 0.15F, ym + 0.45F, 0.2F, 0.32F, 0x3C4A7A);
+            pane(d, x, z, fx, fz, nx, nz, g + 0.002F, ym - 0.35F, ym - 0.05F, 0.62F, 0.7F, 0x34406C);
         }
-        // подоконник и перекладины
-        float cx = x + 0.5F;
-        float cz = z + 0.5F;
+        float t = 0.06F;
+        frameBar(d, x, z, fx, fz, nx, nz, 0.0F, 0.06F, y0, y1, t, frame);
+        frameBar(d, x, z, fx, fz, nx, nz, 0.94F, 1.0F, y0, y1, t, frame);
+        frameBar(d, x, z, fx, fz, nx, nz, 0.0F, 1.0F, y1 - 0.07F, y1, t, frame);
+        frameBar(d, x, z, fx, fz, nx, nz, -0.04F, 1.04F, y0 - 0.04F, y0 + 0.04F, 0.12F, shade(frame, 1.1F));
+        frameBar(d, x, z, fx, fz, nx, nz, 0.475F, 0.525F, y0, y1, 0.04F, frame);
+        frameBar(d, x, z, fx, fz, nx, nz, 0.0F, 1.0F, ym - 0.025F, ym + 0.025F, 0.04F, frame);
+    }
+
+    /** Плоский кусок в плоскости грани: вдоль стены от a до b (доли клетки), по высоте y0..y1. */
+    private void pane(int d, int x, int z, float fx, float fz, float nx, float nz, float off, float y0, float y1, float a, float b, int col) {
         if (d <= 1) {
-            box(x + 0.35F, b0 + 0.86F, z, x + 0.65F, b0 + 0.94F, z + 1, frame);
-            box(x + 0.45F, b0 + 0.9F, cz - 0.03F, x + 0.55F, b0 + 2.3F, cz + 0.03F, frame);
-            box(x + 0.45F, b0 + 1.58F, z, x + 0.55F, b0 + 1.64F, z + 1, frame);
-            box(x + 0.35F, b0 + 2.26F, z, x + 0.65F, b0 + 2.32F, z + 1, frame);
+            float px = fx + nx * off;
+            quad(px, y0, z + a, px, y0, z + b, px, y1, z + b, px, y1, z + a, nx, 0, 0, col, true);
         } else {
-            box(x, b0 + 0.86F, z + 0.35F, x + 1, b0 + 0.94F, z + 0.65F, frame);
-            box(cx - 0.03F, b0 + 0.9F, z + 0.45F, cx + 0.03F, b0 + 2.3F, z + 0.55F, frame);
-            box(x, b0 + 1.58F, z + 0.45F, x + 1, b0 + 1.64F, z + 0.55F, frame);
-            box(x, b0 + 2.26F, z + 0.35F, x + 1, b0 + 2.32F, z + 0.65F, frame);
+            float pz = fz + nz * off;
+            quad(x + a, y0, pz, x + b, y0, pz, x + b, y1, pz, x + a, y1, pz, 0, 0, nz, col, true);
+        }
+    }
+
+    /** Брусок рамы, выступающий из стены на depth. */
+    private void frameBar(int d, int x, int z, float fx, float fz, float nx, float nz, float a, float b, float y0, float y1, float depth, int col) {
+        if (d <= 1) {
+            float p0 = fx;
+            float p1 = fx + nx * depth;
+            box(Math.min(p0, p1), y0, z + a, Math.max(p0, p1), y1, z + b, col);
+        } else {
+            float p0 = fz;
+            float p1 = fz + nz * depth;
+            box(x + a, y0, Math.min(p0, p1), x + b, y1, Math.max(p0, p1), col);
         }
     }
 
@@ -630,7 +682,7 @@ final class MysteryArt {
             // подступёнок (вертикаль) со стороны спуска
             float rz = s.dir > 0 ? z0 : z1;
             quad(x, yPrev, rz, x + 1, yPrev, rz, x + 1, y, rz, x, y, rz, 0, 0, -s.dir, shade(wood, 0.85F), false);
-            // торец ступени сбоку, если рядом не ступень
+            // бок лестницы: у стены — просто торец, на открытой стороне — сплошная деревянная стенка с поручнем
             for (int sd = 0; sd < 2; sd++) {
                 int ox = sd == 0 ? x - 1 : x + 1;
                 if (!MysteryMap.inside(ox, z)) {
@@ -641,37 +693,37 @@ final class MysteryArt {
                     continue;
                 }
                 float xx = sd == 0 ? x : x + 1;
-                quad(xx, b0, z0, xx, b0, z1, xx, y, z1, xx, y, z0, sd == 0 ? -1 : 1, 0, 0, shade(wood, 0.7F), false);
+                float out = sd == 0 ? -1 : 1;
                 if (nk == MysteryMap.WALL || nk == MysteryMap.WINDOW) {
-                    continue;   // у стены перила не нужны
-                }
-                // перила вдоль ската: только пока не доросли до проёма верхнего этажа (там свои перила)
-                float ya = b0 + Math.max(0, Math.min(1, (z0 - s.zEdge) * s.dir / (float) s.len)) * MysteryMap.H;
-                float yb = b0 + Math.max(0, Math.min(1, (z1 - s.zEdge) * s.dir / (float) s.len)) * MysteryMap.H;
-                float top = MysteryMap.base(l + 1) - 0.05F;
-                if (Math.max(ya, yb) + 0.95F > top) {
+                    quad(xx, b0, z0, xx, b0, z1, xx, y, z1, xx, y, z0, out, 0, 0, shade(wood, 0.7F), false);
                     continue;
                 }
-                float rx = sd == 0 ? x + 0.07F : x + 0.93F;
-                sloped(rx, z0, z1, ya + 0.9F, yb + 0.9F, 0x5A3A28);
-                if (h == 0) {
-                    float py = Math.min(ya, yb);
-                    box(rx - 0.035F, py, z0 + 0.22F, rx + 0.035F, py + 0.92F, z0 + 0.3F, 0xE8E0D0);
-                    box(rx - 0.035F, py, z0 + 0.72F, rx + 0.035F, py + 0.92F, z0 + 0.8F, 0xE8E0D0);
+                float top = MysteryMap.base(l + 1);
+                float ya = Math.min(top, b0 + Math.max(0, Math.min(1, (z0 - s.zEdge) * s.dir / (float) s.len)) * MysteryMap.H + 0.9F);
+                float yb = Math.min(top, b0 + Math.max(0, Math.min(1, (z1 - s.zEdge) * s.dir / (float) s.len)) * MysteryMap.H + 0.9F);
+                float xi = xx - out * 0.1F;
+                int panel = 0x5A3A28;
+                // наружная сторона (от пола до верха стенки)
+                quad(xx, b0, z0, xx, b0, z1, xx, yb, z1, xx, ya, z0, out, 0, 0, shade(panel, 0.85F), false);
+                // внутренняя сторона (над ступенью)
+                quad(xi, y, z0, xi, y, z1, xi, yb, z1, xi, ya, z0, -out, 0, 0, panel, false);
+                // поручень сверху
+                quad(Math.min(xx, xi), ya, z0, Math.max(xx, xi), ya, z0, Math.max(xx, xi), yb, z1, Math.min(xx, xi), yb, z1, 0, 1, 0, 0x7A5038, false);
+                // торцы стенки на концах марша
+                for (int e = 0; e < 2; e++) {
+                    float ze = e == 0 ? z0 : z1;
+                    float ye = e == 0 ? ya : yb;
+                    int nzc = e == 0 ? z - 1 : z + 1;
+                    boolean end = h == e && (!MysteryMap.inside(x, nzc) || map.kind[MysteryMap.idx(l, x, nzc)] != MysteryMap.STAIR);
+                    if (end) {
+                        quad(Math.min(xx, xi), b0, ze, Math.max(xx, xi), b0, ze, Math.max(xx, xi), ye, ze, Math.min(xx, xi), ye, ze, 0, 0, e == 0 ? -1 : 1,
+                                shade(panel, 0.9F), false);
+                    }
                 }
             }
         }
     }
 
-    /** Наклонный поручень: брусок вдоль z от (z0, y0) до (z1, y1). */
-    private void sloped(float x, float z0, float z1, float y0, float y1, int col) {
-        float w = 0.06F;
-        float h = 0.09F;
-        quad(x - w, y0 + h, z0, x + w, y0 + h, z0, x + w, y1 + h, z1, x - w, y1 + h, z1, 0, 1, 0, col, false);
-        quad(x - w, y0, z0, x + w, y0, z0, x + w, y1, z1, x - w, y1, z1, 0, -1, 0, shade(col, 0.7F), false);
-        quad(x + w, y0, z0, x + w, y0 + h, z0, x + w, y1 + h, z1, x + w, y1, z1, 1, 0, 0, shade(col, 0.9F), false);
-        quad(x - w, y0, z0, x - w, y0 + h, z0, x - w, y1 + h, z1, x - w, y1, z1, -1, 0, 0, shade(col, 0.9F), false);
-    }
 
     /** Перила вокруг проёма лестницы на верхнем этаже. */
     private void railings(int l, int x, int z) {
@@ -692,7 +744,7 @@ final class MysteryArt {
                 continue;
             }
             // выход с лестницы наверху — без перил
-            if (z == topZ && nz == topZ - s.dir && nx == x) {
+            if (z == topZ && nz == topZ + s.dir && nx == x) {
                 continue;
             }
             float ex = d == 0 ? x + 0.95F : d == 1 ? x + 0.05F : x;
@@ -724,15 +776,21 @@ final class MysteryArt {
     private int rx1;
     private int rz1;
     private int rr;
+    private int furnNow;
     private float fb;
 
     /** Коробка в местной системе предмета: u — вдоль стены, v — от стены вперёд. */
+    /** Коробки мебели (мир, для проверок столкновений): x0, y0, z0, x1, y1, z1, уровень. */
+    final java.util.List<float[]> furnBoxes = new java.util.ArrayList<>();
+
     private void lb(float u0, float y0, float v0, float u1, float y1, float v1, int col) {
         float[] a = local(u0, v0);
         float ax = a[0];
         float az = a[1];
         float[] b = local(u1, v1);
         box(ax, fb + y0, az, b[0], fb + y1, b[1], col);
+        furnBoxes.add(new float[]{Math.min(ax, b[0]), fb + Math.min(y0, y1), Math.min(az, b[1]), Math.max(ax, b[0]), fb + Math.max(y0, y1),
+                Math.max(az, b[1]), curLvl, furnNow});
     }
 
     private void lg(float u0, float y0, float v0, float u1, float y1, float v1, int col) {
@@ -815,6 +873,12 @@ final class MysteryArt {
                     fb = MysteryMap.base(l);
                     int rm = map.room[c] >= 0 ? map.room[c] : neighbourRoom(l, x, z);
                     begin(l, (x + x1 + 1) / 2.0F, (z + z1 + 1) / 2.0F, rm, map.outdoor[c]);
+                    for (int zz = z; zz <= z1; zz++) {
+                        for (int xx = x; xx <= x1; xx++) {
+                            anchor(l, xx, zz);
+                        }
+                    }
+                    furnNow = f;
                     item(f);
                 }
             }
@@ -893,9 +957,10 @@ final class MysteryArt {
                     lg(u - 0.025F, 1.08F, V / 2 - 0.025F, u + 0.025F, 1.14F, V / 2 + 0.025F, 0xFFD070);
                     lb(u + 0.4F, 0.81F, V / 2 - 0.2F, u + 0.75F, 0.84F, V / 2 + 0.15F, 0xE8E8F0);
                 }
+                // стулья задвинуты под стол (не торчат в проход)
                 for (float u = 0.5F; u < U; u += 1.0F) {
-                    chair(u, -0.35F, 0);
-                    chair(u, V + 0.35F, 2);
+                    chair(u, 0.25F, 0);
+                    chair(u, V - 0.25F, 2);
                 }
             }
             case MysteryMap.F_SIDEBOARD -> {
@@ -994,12 +1059,13 @@ final class MysteryArt {
                 lb(0.15F, 1.0F, 0.6F, 0.3F, 1.15F, 0.75F, 0xF08AB4);
             }
             case MysteryMap.F_CLOCK -> {
-                lb(0.25F, 0, 0.05F, 0.75F, 2.3F, 0.45F, 0x5A3A28);
-                lb(0.2F, 2.3F, 0.0F, 0.8F, 2.45F, 0.5F, 0x4A2E22);
-                lb(0.32F, 1.65F, 0.45F, 0.68F, 2.05F, 0.47F, 0xF2ECE0);
-                lb(0.49F, 1.75F, 0.47F, 0.51F, 1.95F, 0.48F, 0x101014);
-                lb(0.36F, 0.5F, 0.45F, 0.64F, 1.4F, 0.46F, 0x2A2A30);
-                lb(0.46F, 0.65F, 0.46F, 0.54F, 0.85F, 0.47F, 0xC8A048);
+                lb(0.2F, 0, 0.05F, 0.8F, 2.3F, 0.7F, 0x5A3A28);
+                lb(0.15F, 2.3F, 0.0F, 0.85F, 2.45F, 0.75F, 0x4A2E22);
+                lb(0.15F, 0, 0.0F, 0.85F, 0.12F, 0.75F, 0x4A2E22);
+                lb(0.3F, 1.65F, 0.7F, 0.7F, 2.05F, 0.72F, 0xF2ECE0);
+                lb(0.49F, 1.75F, 0.72F, 0.51F, 1.95F, 0.73F, 0x101014);
+                lb(0.34F, 0.5F, 0.7F, 0.66F, 1.4F, 0.71F, 0x2A2A30);
+                lb(0.46F, 0.65F, 0.71F, 0.54F, 0.85F, 0.72F, 0xC8A048);
             }
             case MysteryMap.F_STATUE -> {
                 lb(0.15F, 0, 0.15F, 0.85F, 0.6F, 0.85F, 0xC8C0B8);
@@ -1107,13 +1173,16 @@ final class MysteryArt {
                 lb(0.46F, 0, 0.06F, 0.54F, 0.82F, 0.94F, 0x6A4A30);
             }
             case MysteryMap.F_BARREL -> {
+                // бочки лёжа: по одной на каждую клетку, в два яруса
                 for (float u = 0.5F; u < U; u += 1.0F) {
-                    for (int k = 0; k < 2; k++) {
-                        float y = k * 0.85F;
-                        lb(u - 0.4F, y, 0.15F, u + 0.4F, y + 0.82F, 0.9F, 0x7A4A2E);
-                        lb(u - 0.43F, y + 0.15F, 0.12F, u + 0.43F, y + 0.22F, 0.93F, 0x3A3A42);
-                        lb(u - 0.43F, y + 0.6F, 0.12F, u + 0.43F, y + 0.67F, 0.93F, 0x3A3A42);
-                        lb(u - 0.2F, y + 0.25F, 0.9F, u + 0.2F, y + 0.55F, 0.92F, 0x5A3420);
+                    for (float v = 0.5F; v < V; v += 1.0F) {
+                        for (int k = 0; k < 2; k++) {
+                            float y = k * 0.85F;
+                            lb(u - 0.42F, y, v - 0.4F, u + 0.42F, y + 0.82F, v + 0.4F, 0x7A4A2E);
+                            lb(u - 0.45F, y + 0.15F, v - 0.43F, u + 0.45F, y + 0.22F, v + 0.43F, 0x3A3A42);
+                            lb(u - 0.45F, y + 0.6F, v - 0.43F, u + 0.45F, y + 0.67F, v + 0.43F, 0x3A3A42);
+                            lb(u - 0.2F, y + 0.25F, v + 0.4F, u + 0.2F, y + 0.55F, v + 0.42F, 0x5A3420);
+                        }
                     }
                 }
             }
