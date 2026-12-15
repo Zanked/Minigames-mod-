@@ -667,5 +667,10 @@
  "Вода: ": "Water: ",
  "Жизни: ": "Lives: ",
  "собери монетки!": "grab coins!",
- "Сначала": "From start"
+ "Сначала": "From start",
+ "Котики в особняке (Tab)": "Cats in the mansion (Tab)",
+ "в игре": "in game",
+ " (ты)": " (you)",
+ "T: чат · Tab: кто есть кто · 1–4: эмоции · Shift: красться": "T: chat · Tab: who is who · 1–4: emotes · Shift: sneak",
+ "У каждого котика шарфик своего цвета — тот же цвет у ника и в чате. Tab — список котиков.": "Every cat wears a scarf of its own colour, the same colour as its name tag and in chat. Tab: list of cats."
 }

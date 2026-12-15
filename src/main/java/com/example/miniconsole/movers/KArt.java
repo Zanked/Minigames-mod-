@@ -37,6 +37,8 @@ final class KArt {
     static final int BACKPACK = 4;
     static final int BERET = 8;
     static final int BOWTIE = 16;
+    /** Шарфик цвета игрока (в «Тайне особняка» — чтобы издалека и со спины было видно, кто это). */
+    static final int SCARF = 32;
 
     /**
      * Зверёк по частям (как {@link MArt#bear}): 0 тело (с хвостом и одёжкой), 1 голова (уши, мордочка, шапка),
@@ -76,6 +78,14 @@ final class KArt {
             body.box(-0.17F, 0.24F, -0.36F, 0.17F, 0.6F, -0.17F, wearCol, 0);
             body.box(-0.12F, 0.32F, -0.375F, 0.12F, 0.44F, -0.36F, 0xFFFFFF, 0);
             body.box(-0.18F, 0.55F, -0.37F, 0.18F, 0.6F, -0.17F, MArt.mixc(wearCol, 0, 0.2F), 0);
+        }
+        if ((wear & SCARF) != 0) {
+            int dark = MArt.mixc(wearCol, 0, 0.25F);
+            body.box(-0.235F, 0.52F, -0.185F, 0.235F, 0.61F, 0.185F, wearCol, 0);
+            body.box(-0.24F, 0.555F, -0.19F, 0.24F, 0.57F, 0.19F, dark, 0);
+            // хвостики шарфа на спине
+            body.box(0.03F, 0.34F, -0.215F, 0.11F, 0.56F, -0.185F, wearCol, 0);
+            body.box(0.035F, 0.34F, -0.22F, 0.105F, 0.37F, -0.21F, dark, 0);
         }
         if ((wear & BOWTIE) != 0) {
             body.box(-0.09F, 0.53F, 0.17F, 0.09F, 0.59F, 0.2F, 0xD9534F, 0);

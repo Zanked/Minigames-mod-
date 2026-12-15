@@ -191,9 +191,11 @@ final class MysteryView {
             fur = g.players[p.disguise].fur;
             hat = g.players[p.disguise].hat;
         }
-        int key = fur * 64 + hat;
+        int who = p.disguise >= 0 && p.disguise < MysteryGame.MAX ? p.disguise : i;
+        int key = (fur * 64 + hat) * 16 + who;
         if (cats[i] == null || catKey[i] != key) {
-            cats[i] = KArt.animal(KArt.CAT, KArt.furOf(KArt.CAT, fur), hat, 0, 0);
+            // шарфик цвета игрока: переодетый злодей носит и чужой шарфик
+            cats[i] = KArt.animal(KArt.CAT, KArt.furOf(KArt.CAT, fur), hat, KArt.SCARF, MysteryUi.COLORS[who % MysteryUi.COLORS.length] & 0xFFFFFF);
             catKey[i] = key;
         }
         return cats[i];
@@ -699,7 +701,8 @@ final class MysteryView {
             pillow.draw(r, m, p.b.x + fx * 0.45F, y + 0.75F - sw * 0.2F, p.b.z + fz * 0.45F, 1.15F, 1.15F, 1.15F, light, MRaster.CULL);
         }
         // имя и реплика
-        if (d < 14 && (g.blackoutT <= 0 || d < 3) && g.clear(ex, ey, ez, p.b.x, y + 0.9F, p.b.z)) {
+        boolean darkNow = g.blackoutT > 0 || g.mode == MysteryGame.M_DARK && g.phase != MysteryGame.END && !viewerSpirit;
+        if (d < 24 && (!darkNow || d < 6) && g.clear(ex, ey, ez, p.b.x, y + 0.9F, p.b.z)) {
             tag(g, p, i, p.b.x, y + 1.2F, p.b.z, ex, ey, ez);
         }
     }

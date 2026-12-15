@@ -296,6 +296,10 @@ public final class MysteryUi implements MSoft {
                     }
                     return;
                 }
+                case 258 -> {          // Tab — список котиков
+                    showList = !showList;
+                    return;
+                }
                 case 32 -> {           // пробел: прыжок
                     game.players[me].inJump = true;
                     return;
@@ -1221,6 +1225,7 @@ public final class MysteryUi implements MSoft {
                 Tr.t("1–4 — эмоции, «Это он!» показывает на котика под прицелом."),
                 Tr.t("Выбили? Ты дух: летай, смотри роли и дуй перьями (E)."),
                 Tr.t("Последняя минута — охота: злодей бегает быстрее."),
+                Tr.t("У каждого котика шарфик своего цвета — тот же цвет у ника и в чате. Tab — список котиков."),
                 Tr.t("T или Enter — чат. Боты понимают: «это Пончик!», «кто злодей?», «где ты?», «пошли со мной», «помогите!»."),
                 Tr.t("Банан (Q) — кинь шкурку под лапы. Уточка пищит, если на неё наступить. Коробка (E) — спрячься и ползи."),
                 Tr.t("Злодей может надеть шапку выбитого котика (E у тела) и притвориться им."),
@@ -1472,6 +1477,10 @@ public final class MysteryUi implements MSoft {
         int aw = Math.min(W / 3, c.tw(al) + 10);
         w.pill(W - aw - 4, 4, aw, 13);
         c.text(c.ell(al, aw - 8), W - aw, 7, KWid.WHITE);
+        if (showList) {
+            playerList(c);   // список поверх всего: остальной интерфейс не рисуем, чтобы ничего не налезало
+            return;
+        }
         // ---- лента событий (справа, под счётчиком; не ниже баннера охоты)
         occ.clear();
         int fy = 34;
@@ -1527,14 +1536,19 @@ public final class MysteryUi implements MSoft {
             if (q.spirit) {
                 col = C_SPIRIT;
             }
+            if (tg.dist > 12) {
+                name = c.ell(name, 60);   // далеко — имя покороче
+            }
             int nw = c.tw(name);
-            if (tg.dist < 11 || tg.bubble != null) {
-                int[] rr = {sx - nw / 2 - 2, sy - 10, nw + 4, 10};
-                if (rr[0] >= 0 && rr[0] + rr[2] <= W && free(rr)) {
-                    occ.add(rr);
-                    w.pill(rr[0], rr[1], rr[2], rr[3]);
-                    c.text(name, sx - nw / 2, sy - 9, col);
-                }
+            // ник: цветная метка (как шарфик и цвет в чате) + имя
+            int shown = tg.shownAs >= 0 && tg.shownAs < MysteryGame.MAX ? tg.shownAs : tg.who;
+            int[] nr = {sx - nw / 2 - 7, sy - 10, nw + 10, 10};
+            nr[0] = Math.max(1, Math.min(W - nr[2] - 1, nr[0]));
+            if (free(nr)) {
+                occ.add(nr);
+                w.pill(nr[0], nr[1], nr[2], nr[3]);
+                c.fill(nr[0] + 2, nr[1] + 2, 5, 6, COLORS[shown % COLORS.length]);
+                c.text(name, nr[0] + 8, sy - 9, col);
             }
             if (tg.bubble != null) {
                 String b = tg.bubble;
@@ -1694,16 +1708,18 @@ public final class MysteryUi implements MSoft {
             lastRole = role;
         }
         if (W >= 300 && my.alive && g.phase == MysteryGame.PLAY && g.time < 25 && !chatOpen) {
-            w.centeredS(Tr.t("T: чат · 1–4: эмоции · E: тайный ход · Shift: красться"), cx, H - 58, W - 16, 0xCCFFFFFF);
+            w.centeredS(Tr.t("T: чат · Tab: кто есть кто · 1–4: эмоции · Shift: красться"), cx, H - 58, W - 16, 0xCCFFFFFF);
         }
         if (chatOpen) {
             chatInput(c);
         }
+
     }
 
     private final java.util.List<int[]> occ = new java.util.ArrayList<>();
     private int endTop = 40;
     private int helpPage;
+    private boolean showList;
 
     /** Окно чата слева над нижней полосой: свежие сообщения (с открытым полем ввода — больше и с фоном). */
     private void chatBox(FCanvas c, boolean endScreen) {
@@ -1766,6 +1782,47 @@ public final class MysteryUi implements MSoft {
         }
         if (endScreen && chatOpen) {
             chatInput(c);
+        }
+    }
+
+    /** Tab: кто в особняке — цвет шарфика, ник, жив или выбит (роли видны только духам). */
+    private void playerList(FCanvas c) {
+        MysteryGame g = game;
+        int W = c.w();
+        int H = c.h();
+        MysteryGame.Player my = g.players[me];
+        boolean seeRoles = my.spirit || !my.alive || g.phase == MysteryGame.END;
+        int n = g.count();
+        int rowH = 11;
+        int pw = Math.min(220, W - 16);
+        int ph = 16 + n * rowH + 4;
+        int x = (W - pw) / 2;
+        int y = Math.max(32, (H - ph) / 2);
+        if (y + ph > H - 4) {
+            rowH = Math.max(9, (H - 4 - y - 20) / Math.max(1, n));
+            ph = 16 + n * rowH + 4;
+        }
+        c.fill(0, 31, W, H - 31, 0x70100C1C);
+        w.sticker(x, y, pw, ph, KWid.PAPER);
+        w.centered(Tr.t("Котики в особняке (Tab)"), W / 2, y + 4, pw - 10, KWid.MUTED);
+        int yy = y + 16;
+        for (int i = 0; i < MysteryGame.MAX; i++) {
+            MysteryGame.Player q = g.players[i];
+            if (!q.here) {
+                continue;
+            }
+            if (i == me) {
+                c.fill(x + 3, yy - 1, pw - 6, rowH, 0x40B08AE8);
+            }
+            c.fill(x + 8, yy + (rowH - 7) / 2, 7, 7, COLORS[i % COLORS.length]);
+            String st = q.spirit || !q.alive ? Tr.t("выбит") : Tr.t("в игре");
+            if (seeRoles && q.role != MysteryGame.UNKNOWN) {
+                st = roleName(q.role) + " · " + st;
+            }
+            int sw = Math.min(pw / 2 - 10, c.tw(st));
+            c.text(c.ell(nameOf(i) + (i == me ? Tr.t(" (ты)") : ""), pw - sw - 34), x + 19, yy + (rowH - 9) / 2 + 1, q.alive ? KWid.INK : KWid.MUTED);
+            c.text(c.ell(st, sw), x + pw - sw - 7, yy + (rowH - 9) / 2 + 1, seeRoles ? KWid.mul(roleColor(q.role), 0.65F) : KWid.MUTED);
+            yy += rowH;
         }
     }
 
