@@ -55,6 +55,7 @@ final class DinerGame {
     private static final int U_SETTINGS = 10;
     private static final int U_LOBBY = 11;
     private static final int U_ROOM = 12;
+    private static final int U_SHOP = 13;
 
     // ---- кнопки
     private static final int B_CONTINUE = 1;
@@ -81,6 +82,10 @@ final class DinerGame {
     private static final int B_ROOMNIGHT = 34;
     private static final int B_LOBBYBACK = 35;
     private static final int B_REOPEN = 36;
+    private static final int B_ENDLESS = 40;
+    private static final int B_SHOP = 41;
+    private static final int B_SHOPBACK = 42;
+    private static final int B_UP0 = 50;     // 50..55
     private static final int B_ROOM0 = 100;  // 100 + номер комнаты в списке
 
     private record Btn(int id, int x, int y, int w, int h) {
@@ -95,6 +100,7 @@ final class DinerGame {
     private int ui = U_TITLE;
     private int uiBack = U_PLAY;    // куда вернуться из записки
     private int settingsBack = U_TITLE;
+    private int shopBack = U_TITLE;
     private int logoBottom;         // низ пиксельного заголовка в координатах окна
     private boolean exit;
     private GuiGraphics g;
@@ -174,6 +180,11 @@ final class DinerGame {
                 @Override
                 public void loop(int channel, String id, float vol) {
                     playLoop(channel, id, vol);
+                }
+
+                @Override
+                public void sfx3(String id, float pitch, float vol, float angle) {
+                    playSfx3(id, pitch, vol, angle);
                 }
             });
             party = new BunnyParty(eng, PartyLink.client(PartyMsg.G_DINER));
@@ -256,6 +267,7 @@ final class DinerGame {
             case U_ENDING -> renderEnding();
             case U_CONFIRM -> renderConfirm();
             case U_SETTINGS -> renderSettings();
+            case U_SHOP -> renderShop();
             case U_LOBBY -> renderLobby();
             case U_ROOM -> renderRoom();
             default -> {
@@ -380,6 +392,14 @@ final class DinerGame {
         setUi(U_PLAY);
         lastPhase = -1;
         BunnyMouse.capture(rx + rw / 2.0, ry + rh / 2.0);
+    }
+
+    private void startEndlessCard() {
+        eng.startEndless();
+        P.started = true;
+        P.save();
+        setUi(U_CARD);
+        sfx("night_start", 0.85F, 0.9F);
     }
 
     private void startCard(int night) {
@@ -511,20 +531,49 @@ final class DinerGame {
         int subY = ry + logoBottom + 4;
         outCenter(sub, cx, subY, rw - 12, TXT_D);
         String together = Tr.t("Смена вместе (до 3)");
-        int w = menuW(cont == null ? "" : cont, Tr.t("Новая игра"), together, Tr.t("Настройки"), Tr.t("Выйти"));
-        int count = cont != null ? 5 : 4;
+        String endlessL = Lore.endlessTitle() + (P.endlessBest > 0 ? Lore.t(" · рекорд ", " · best ") + P.endlessBest : "");
+        String shopL = Lore.t("Улучшения · $", "Upgrades · $") + P.money;
+        int w = menuW(cont == null ? "" : cont, Tr.t("Новая игра"), together, Tr.t("Настройки"), Tr.t("Выйти"), endlessL, shopL);
+        int count = (cont != null ? 5 : 4) + (P.finished ? 1 : 0) + (P.started ? 1 : 0);
         int y = Math.max(subY + 16, ry + rh - count * 19 - 14);
         g.fill(rx, y - 6, rx + rw, ry + rh, 0x66000000);
         if (cont != null) {
             y = button(B_CONTINUE, cont, cx, y, w);
         }
+        if (P.finished) {
+            y = button(B_ENDLESS, endlessL, cx, y, w);
+        }
         y = button(B_NEW, Tr.t("Новая игра"), cx, y, w);
+        if (P.started) {
+            y = button(B_SHOP, shopL, cx, y, w);
+        }
         y = button(B_COOP, together, cx, y, w);
         y = button(B_SETTINGS, Tr.t("Настройки"), cx, y, w);
         button(B_EXIT, Tr.t("Выйти"), cx, y, w);
         if (!P.notes.isEmpty()) {
             outF(Tr.t("Записки: ") + P.notes.size() + "/" + BunnyEngine.notes(), rx + 6, ry + rh - 12, Math.max(40, (rw - w) / 2 - 12), TXT_D);
         }
+    }
+
+    private void renderShop() {
+        g.fill(rx, ry, rx + rw, ry + rh, 0xCC06040A);
+        int cx = rx + rw / 2;
+        int y = ry + 8;
+        outCenter(Lore.t("Улучшения забегаловки", "Diner upgrades"), cx, y, rw - 12, ACC);
+        y += 12;
+        outCenter(Lore.t("Деньги прохождения: $", "Run money: $") + P.money + Lore.t(" · действуют до новой игры", " · last until a new game"), cx, y, rw - 12, TXT_D);
+        y += 14;
+        int w = Math.min(rw - 16, 320);
+        for (int i = 0; i < Lore.UPGRADES.length; i++) {
+            boolean own = P.upgrades.contains(Lore.UPGRADES[i]);
+            String label = Lore.upgradeName(i) + (own ? Lore.t(" · куплено", " · owned") : " · $" + Lore.UPGRADE_PRICE[i]);
+            y = button(own ? -1 : B_UP0 + i, label, cx, y, w);
+            if (rh >= 250) {
+                outCenter(Lore.upgradeDesc(i), cx, y - 1, rw - 12, own ? GOOD : TXT_D);
+                y += 10;
+            }
+        }
+        button(B_SHOPBACK, Tr.t("Назад"), cx, y + 2, menuW(Tr.t("Назад")));
     }
 
     private void renderSettings() {
@@ -568,9 +617,12 @@ final class DinerGame {
         float a = Math.min(1.0F, t / 600.0F) * Math.min(1.0F, Math.max(0.0F, (3800L - t) / 600.0F));
         int cx = rx + rw / 2;
         int cy = ry + rh / 2;
-        big(Tr.t("Ночь ") + eng.night(), cx, cy - 30, alpha(TXT, a));
+        big(eng.endless() ? Lore.endlessTitle() : Tr.t("Ночь ") + eng.night(), cx, cy - 30, alpha(TXT, a));
         outCenter("12:00 AM", cx, cy - 6, rw - 16, alpha(ACC, a));
-        List<String> l = os.wrapLines(BunnyEngine.nightLine(eng.night()), Math.min(rw - 24, 300));
+        List<String> l = os.wrapLines(eng.endless()
+                ? Lore.t("Эта ночь не закончится. Каждый час гостей больше, а Тень злее. Продержись как можно дольше. Рекорд: ",
+                "This night won't end. Every hour brings more guests and an angrier Shadow. Hold out as long as you can. Best: ") + P.endlessBest
+                : BunnyEngine.nightLine(eng.night()), Math.min(rw - 24, 300));
         int y = cy + 12;
         for (String s : l) {
             outCenter(s, cx, y, rw - 16, alpha(TXT_D, a));
@@ -681,6 +733,20 @@ final class DinerGame {
         if (eng.phoneRinging() && (Util.getMillis() / 400) % 2 == 0) {
             String ph = os.ell(Lore.t("Звонит телефон", "Phone is ringing"), rw / 2 - 10);
             out(ph, right - os.fnt().width(ph), ry2, 0xFFFFE0A0);
+        }
+        // охота и укрытие — по центру сверху
+        int topY = ry + 5;
+        if (eng.hunting() && (Util.getMillis() / 300) % 2 == 0) {
+            outCenter(Lore.t("ОНА ИЩЕТ", "SHE IS SEARCHING"), rx + rw / 2, topY, Math.max(60, rw / 3), 0xFFFF5040);
+        }
+        if (eng.hidden()) {
+            int bw = Math.min(90, rw / 3);
+            int bx = rx + (rw - bw) / 2;
+            int by2 = topY + 12;
+            outCenter(Lore.t("В укрытии · Shift — не дышать", "Hiding · Shift — hold breath"), rx + rw / 2, by2, rw - 140, 0xFFD8D0E8);
+            g.fill(bx - 1, by2 + 11, bx + bw + 1, by2 + 16, 0xC0000000);
+            float br = eng.breath();
+            g.fill(bx, by2 + 12, bx + Math.round(bw * br), by2 + 15, br < 0.3F ? BAD : 0xFF9AD0FF);
         }
         // снизу по центру: действие, удержание, совет, реплика, сообщение
         int cx = rx + rw / 2;
@@ -822,6 +888,7 @@ final class DinerGame {
         }
         int w = menuW(Tr.t("Следующая ночь"), Tr.t("В меню"));
         y = button(B_NEXT, Tr.t("Следующая ночь"), cx, y, w);
+        y = button(B_SHOP, Lore.t("Улучшения", "Upgrades"), cx, y, w);
         button(B_MENU, Tr.t("В меню"), cx, y, w);
     }
 
@@ -851,9 +918,9 @@ final class DinerGame {
         int cx = rx + rw / 2;
         int tw = Math.min(rw - 24, 320);
         int y = ry + 8;
-        big(Tr.t("Рассвет"), cx, y, 0xFFE8B070);
+        big(eng.secret() ? Lore.t("Смена сдана", "Shift handed over") : Tr.t("Рассвет"), cx, y, 0xFFE8B070);
         y += 22;
-        List<String> l = new ArrayList<>(os.wrapLines(BunnyEngine.ending(P.notes.size() >= BunnyEngine.notes()), tw));
+        List<String> l = new ArrayList<>(os.wrapLines(eng.secret() ? Lore.secretEnding() : BunnyEngine.ending(P.notes.size() >= BunnyEngine.notes()), tw));
         l.add("");
         l.add(Tr.t("BUNNY'S DINER · спасибо за смену!"));
         l.add(Tr.t("Записки: ") + P.notes.size() + "/" + BunnyEngine.notes() + Tr.t(" · Денег за все ночи: $") + P.money);
@@ -1018,6 +1085,7 @@ final class DinerGame {
                 case U_PAUSE -> resume();
                 case U_NOTES -> setUi(U_PAUSE);
                 case U_SETTINGS -> setUi(settingsBack);
+                case U_SHOP -> setUi(shopBack);
                 case U_CONFIRM -> setUi(U_TITLE);
                 case U_RESULT, U_FAIL, U_ENDING, U_LOBBY -> toTitle();
                 case U_ROOM -> {
@@ -1116,9 +1184,27 @@ final class DinerGame {
                 party.net.setSettings(new byte[]{(byte) (roomNight - 1)});
             }
             case B_NEXT -> startCard(Math.min(BunnyProgress.NIGHTS, eng.night() + 1));
-            case B_RETRY -> startCard(eng.night());
+            case B_RETRY -> {
+                if (eng.endless()) {
+                    startEndlessCard();
+                } else {
+                    startCard(eng.night());
+                }
+            }
+            case B_ENDLESS -> startEndlessCard();
+            case B_SHOP -> {
+                shopBack = ui;
+                setUi(U_SHOP);
+            }
+            case B_SHOPBACK -> setUi(shopBack);
             default -> {
-                if (id >= B_ROOM0 && id - B_ROOM0 < party.net.rooms.size()) {
+                if (id >= B_UP0 && id < B_UP0 + Lore.UPGRADES.length) {
+                    if (eng.buyUpgrade(id - B_UP0)) {
+                        sfx("cash", 1.0F, 0.8F);
+                    } else {
+                        sfx("deny", 1.0F, 0.7F);
+                    }
+                } else if (id >= B_ROOM0 && id - B_ROOM0 < party.net.rooms.size()) {
                     party.net.join(party.net.rooms.get(id - B_ROOM0).id());
                 } else if (id >= B_NOTE0 && id < B_NOTE0 + BunnyEngine.notes()) {
                     noteOpen = id - B_NOTE0;
@@ -1166,6 +1252,33 @@ final class DinerGame {
         if (h != null) {
             os.sfx(h, pitch, Math.min(1.0F, vol));
         }
+    }
+
+    /** Звук с направлением: ставим его вокруг камеры Minecraft (слушателя) под тем же углом, что в игре. */
+    private void playSfx3(String id, float pitch, float vol, float angle) {
+        if (P == null || !P.sound || vol <= 0.01F) {
+            return;
+        }
+        var h = DinerSounds.BUNNY.get(id);
+        if (h == null) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        var cam = mc.gameRenderer.getMainCamera();
+        if (!cam.isInitialized()) {
+            playSfx(id, pitch, vol);
+            return;
+        }
+        var pos = cam.getPosition();
+        org.joml.Vector3f look = cam.getLookVector();
+        org.joml.Vector3f left = cam.getLeftVector();
+        float f = (float) Math.cos(angle) * 2.0F;
+        float r = (float) Math.sin(angle) * 2.0F;
+        double x = pos.x + look.x() * f - left.x() * r;
+        double y = pos.y + look.y() * f - left.y() * r;
+        double z = pos.z + look.z() * f - left.z() * r;
+        mc.getSoundManager().play(new net.minecraft.client.resources.sounds.SimpleSoundInstance(h.get(), SoundSource.MASTER,
+                Math.min(1.0F, vol), pitch, RandomSource.create(), x, y, z));
     }
 
     private void playLoop(int ch, String id, float vol) {

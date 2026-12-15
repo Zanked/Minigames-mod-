@@ -13,6 +13,11 @@ public final class BunnyEngine {
         void sfx(String id, float pitch, float vol);
 
         void loop(int channel, String id, float vol);
+    
+        /** Звук с направлением (angle: 0 — впереди, + — справа). */
+        default void sfx3(String id, float pitch, float vol, float angle) {
+            sfx(id, pitch, vol);
+        }
     }
 
     public static final int PLAY = BunnyGame.P_PLAY;
@@ -39,6 +44,11 @@ public final class BunnyEngine {
             public void loop(int channel, String id, float vol) {
                 s.loop(channel, id, vol);
             }
+
+            @Override
+            public void sfx3(String id, float pitch, float vol, float angle) {
+                s.sfx3(id, pitch, vol, angle);
+            }
         });
     }
 
@@ -53,6 +63,45 @@ public final class BunnyEngine {
 
     public void startNight(int n) {
         g.startNight(n);
+    }
+
+    public void startEndless() {
+        g.startEndless();
+    }
+
+    public boolean endless() {
+        return g.endless;
+    }
+
+    public boolean hidden() {
+        return g.hidden;
+    }
+
+    /** Запас воздуха в укрытии 0..1. */
+    public float breath() {
+        return g.breath;
+    }
+
+    public boolean hunting() {
+        return g.huntT > 0.0F;
+    }
+
+    /** Получена тайная концовка. */
+    public boolean secret() {
+        return g.secret;
+    }
+
+    /** Купить улучшение i (Lore.UPGRADES) за деньги прохождения. */
+    public boolean buyUpgrade(int i) {
+        BunnyProgress p = g.P;
+        String id = Lore.UPGRADES[i];
+        if (p.upgrades.contains(id) || p.money < Lore.UPGRADE_PRICE[i]) {
+            return false;
+        }
+        p.money -= Lore.UPGRADE_PRICE[i];
+        p.upgrades.add(id);
+        p.save();
+        return true;
     }
 
     /**

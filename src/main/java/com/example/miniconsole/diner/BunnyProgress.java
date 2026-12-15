@@ -46,6 +46,11 @@ public final class BunnyProgress {
     public int scares;
     public int bestNightMoney;
     public int mimicsCaught;
+    /** Купленные улучшения (Lore.UPGRADES) — на текущее прохождение. */
+    public List<String> upgrades = new ArrayList<>();
+    /** В этом прохождении ни одного чужого за столом, ни одного запретного звонка, ни одной ошибки с особыми гостями. */
+    public boolean runClean = true;
+    public int endlessBest;
 
     private transient Path file;
 
@@ -54,6 +59,8 @@ public final class BunnyProgress {
         started = true;
         night = 1;
         money = 0;
+        upgrades = new ArrayList<>();
+        runClean = true;
     }
 
     public static BunnyProgress load(Path dir, String key) {
@@ -81,6 +88,9 @@ public final class BunnyProgress {
         }
         if (endings == null) {
             endings = new ArrayList<>();
+        }
+        if (upgrades == null) {
+            upgrades = new ArrayList<>();
         }
         night = Math.max(1, Math.min(NIGHTS, night));
         money = Math.max(0, Math.min(1_000_000, money));

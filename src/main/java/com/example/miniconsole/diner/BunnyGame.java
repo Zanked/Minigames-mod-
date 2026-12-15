@@ -19,6 +19,11 @@ final class BunnyGame {
         void sfx(String id, float pitch, float vol);
 
         void loop(int channel, String id, float vol);
+
+        /** Звук с направлением: angle — угол источника относительно взгляда (0 — впереди, + — справа). */
+        default void sfx3(String id, float pitch, float vol, float angle) {
+            sfx(id, pitch, vol);
+        }
     }
 
     /** Ввод за кадр. mx, mz — движение относительно камеры (-1..1), look — поворот камеры в радианах. */
@@ -104,6 +109,9 @@ final class BunnyGame {
         boolean seated;
         /** Признак «не того» гостя (Lore.TELL_*), 0 — обычный. */
         int tell;
+        /** Особый гость (Lore.SP_*), 0 — обычный. */
+        int special;
+        boolean spoke;
         /** Чужой за столиком: через сколько секунд он перестанет притворяться (-1 — нет). */
         float mimicT = -1.0F;
         // по сети: постоянный номер и куда плавно идти
@@ -132,6 +140,8 @@ final class BunnyGame {
         float hold = -1.0F;
         boolean useHeld;
         int target = A_NONE;
+        boolean hidden;
+        int hideSpot;
         /** Сколько раз его напугала Тень, и сколько записок/личных сообщений ему отправлено. */
         int scares;
         int notes;
@@ -170,6 +180,14 @@ final class BunnyGame {
     static final int A_NOTE = 8;
     static final int A_TABLE = 10;   // 10..13
     static final int A_PHONE = 9;
+    static final int A_HIDE0 = 15;   // под стойкой
+    static final int A_HIDE1 = 16;   // за полками в подсобке
+    static final int A_FAKE = 17;    // двойник на кухне
+    static final int A_LAST = 17;
+    static final float[][] HIDE = {{3.08F, 5.2F}, {13.12F, 11.35F}};
+    static final int K_FAKE = 6;
+    static final int G_HUNT = 14;    // Тень ищет (красный свет)
+    static final int G_FAKE = 15;    // двойник зайчонка
     /** Не цель на карте: «отказать гостю у кассы» (по сети приходит как действие). */
     static final int A_REFUSE = 14;
 
@@ -179,6 +197,21 @@ final class BunnyGame {
     private final Mesh dyn = new Mesh();
     private final Audio own;
     private Audio audio;
+    private interface Audio3 {
+        void play(String id, float pitch, float vol, float x, float z);
+    }
+    private final Audio3 audio3;
+
+    /** Угол точки (x, z) относительно камеры: 0 — прямо, + — справа. */
+    float angleTo(float x, float z) {
+        float dx = x - camX;
+        float dz = z - camZ;
+        float sy = (float) Math.sin(camYaw);
+        float cy = (float) Math.cos(camYaw);
+        float right = dx * cy - dz * sy;
+        float fwd = dx * sy + dz * cy;
+        return (float) Math.atan2(right, fwd);
+    }
     /** Звуки мира для напарников (хозяин комнаты собирает их между посылками). */
     final List<Object[]> soundLog = new ArrayList<>();
     private final Random rnd = new Random();
@@ -254,6 +287,28 @@ final class BunnyGame {
     private float wakeT;
     float fadeBlack;
 
+    // ---- прятки, охота, особые гости, бесконечная смена, улучшения
+    boolean hidden;
+    int hideSpot;
+    float breath = 1.0F;
+    private boolean gasped;
+    float huntT;
+    private float huntWander;
+    private float huntWx = -1.0F;
+    private float huntWz;
+    private float nextHunt;
+    private boolean specialDone;
+    private float fakeNext;
+    boolean endless;
+    private int scaresNight;
+    private boolean charmUsed;
+    private float blackoutT;
+    boolean secret;
+
+    boolean up(String id) {
+        return P.upgrades.contains(id);
+    }
+
     // ---- телефон и чужие
     float phoneRing;
     private float phoneNext;
@@ -305,6 +360,12 @@ final class BunnyGame {
                 own.loop(channel, id, vol);
             }
         };
+        this.audio3 = (id, pitch, vol, x, z) -> {
+            own.sfx3(id, pitch, vol, angleTo(x, z));
+            if (coop && !guest && soundLog.size() < 24) {
+                soundLog.add(new Object[]{id, pitch, vol, x, z});
+            }
+        };
         this.d = new Diner();
         title();
     }
@@ -337,7 +398,17 @@ final class BunnyGame {
         guests.add(g);
     }
 
+    /** Бесконечная смена: ночь 5 без финала и без конца, каждый час тяжелее. */
+    void startEndless() {
+        startNight(BunnyProgress.NIGHTS);
+        endless = true;
+        quota = 0;
+        noteIdx = -1;
+        nextHunt = HOUR * 1.0F;
+    }
+
     void startNight(int n) {
+        endless = false;
         night = Math.max(1, Math.min(BunnyProgress.NIGHTS, n));
         phase = P_PLAY;
         clock = 0.0F;
@@ -409,6 +480,16 @@ final class BunnyGame {
         mimicsCaught = 0;
         wrongRefusals = 0;
         taught = false;
+        hidden = false;
+        breath = 1.0F;
+        gasped = false;
+        huntT = 0.0F;
+        nextHunt = HOUR * (night >= 4 ? 1.2F : 2.0F) + rnd.nextFloat() * HOUR;
+        specialDone = false;
+        fakeNext = HOUR * 1.5F + rnd.nextFloat() * HOUR * 1.5F;
+        scaresNight = 0;
+        charmUsed = false;
+        blackoutT = 0.0F;
         openNote = -1;
         d.swapTex(d.skyT0, d.skyT1, Textures.SKY);
         d.swapTex(d.photoT0, d.photoT1, night >= 3 ? Textures.PHOTO_BAD : Textures.PHOTO);
@@ -417,6 +498,10 @@ final class BunnyGame {
     }
 
     String hourText() {
+        if (endless) {
+            int h = (int) (clock / HOUR);
+            return (h == 0 ? "12" : String.valueOf(h)) + " AM";
+        }
         int h = Math.min(6, (int) (clock / HOUR));
         return (h == 0 ? "12" : String.valueOf(h)) + " AM";
     }
@@ -463,6 +548,11 @@ final class BunnyGame {
         director(dt);
         updatePhone(dt);
         updateMimics(dt);
+        updateHunt(dt, in);
+        updateExtras(dt);
+        if (phase != P_PLAY) {
+            return;
+        }
         updateLights(dt);
         placeCam(false);
         pickTarget();
@@ -482,7 +572,13 @@ final class BunnyGame {
             asMate(m, () -> holdClean(dt, m.useHeld));
         }
         // конец смены
-        if (clock >= NIGHT_LEN && phase == P_PLAY) {
+        if (endless && phase == P_PLAY) {
+            if (lostN >= 6) {
+                failNight(Lore.tooManyLost());
+            } else if (scaresNight >= 3) {
+                failNight(Lore.tooManyScares());
+            }
+        } else if (clock >= NIGHT_LEN && phase == P_PLAY) {
             if (night == BunnyProgress.NIGHTS) {
                 failNight(Tr.t("Он так и не дождался своего заказа."));
             } else if (served >= quota) {
@@ -495,8 +591,19 @@ final class BunnyGame {
 
     String failReason = "";
 
+    /** Бесконечная смена: каждый час быстрее и злее. */
+    private float endlessRamp() {
+        return endless ? 1.0F + 0.12F * (clock / HOUR) : 1.0F;
+    }
+
     private void failNight(String why) {
         phase = P_FAILED;
+        if (endless) {
+            P.endlessBest = Math.max(P.endlessBest, served);
+            P.money += earned;
+            P.save();
+            why = Lore.endlessFail(why, served, P.endlessBest);
+        }
         failReason = why;
         audio.sfx("fail", 1.0F, 0.9F);
         stopLoops();
@@ -548,6 +655,10 @@ final class BunnyGame {
         if (!P.endings.contains("dawn")) {
             P.endings.add("dawn");
         }
+        secret = P.runClean && P.notes.size() >= Story.NOTES;
+        if (secret && !P.endings.contains("secret")) {
+            P.endings.add("secret");
+        }
         P.save();
     }
 
@@ -562,7 +673,7 @@ final class BunnyGame {
         float sens = 1.0F;
         camYaw += in.lookX * sens;
         camPitch = clamp(camPitch + in.lookY * sens * (P.invertY ? -1.0F : 1.0F), -0.25F, 1.0F);
-        boolean locked = busy > 0.0F || cleanT > 0.0F || wakeT > 0.0F;
+        boolean locked = busy > 0.0F || cleanT > 0.0F || wakeT > 0.0F || hidden;
         busy = Math.max(0.0F, busy - dt);
         float ix = in.mx;
         float iz = in.mz;
@@ -580,7 +691,7 @@ final class BunnyGame {
             dx /= dl;
             dz /= dl;
             running = in.run && !tired && stamina > 0.0F;
-            float sp = (running ? RUN : WALK) * Math.min(1.0F, len);
+            float sp = (running ? RUN : WALK) * Math.min(1.0F, len) * (up("shoes") ? 1.12F : 1.0F);
             moveTo(px + dx * sp * dt, pz + dz * sp * dt);
             float want = (float) Math.atan2(dx, dz);
             pyaw = turn(pyaw, want, dt * 12.0F);
@@ -590,7 +701,7 @@ final class BunnyGame {
             moveAmt = Math.max(0.0F, moveAmt - dt * 6.0F);
         }
         if (running) {
-            stamina = Math.max(0.0F, stamina - dt * 0.24F);
+            stamina = Math.max(0.0F, stamina - dt * (up("shoes") ? 0.18F : 0.24F));
             if (stamina <= 0.0F) {
                 tired = true;
             }
@@ -657,6 +768,16 @@ final class BunnyGame {
     }
 
     private void placeCam(boolean snap) {
+        if (hidden) {
+            // из укрытия видно только щель: камера низко, на месте зайчонка
+            float[] h = HIDE[Math.max(0, Math.min(1, hideSpot))];
+            camX = h[0] + (float) Math.sin(camYaw) * 0.1F;
+            camY = 0.62F;
+            camZ = h[1] + (float) Math.cos(camYaw) * 0.1F;
+            viewPitch += (clamp(camPitch - 0.3F, -0.25F, 0.4F) - viewPitch) * 0.2F;
+            camDistNow = 0.4F;
+            return;
+        }
         float tx = px;
         float ty = 1.05F;
         float tz = pz;
@@ -732,7 +853,7 @@ final class BunnyGame {
                 anyGrill = true;
                 if (power) {
                     float before = grill[i];
-                    grill[i] += dt;
+                    grill[i] += dt * (up("grill") ? 1.4F : 1.0F);
                     if (before < COOK && grill[i] >= COOK) {
                         audio.sfx("ding", 1.0F, distVol(Diner.GRILL[0], Diner.GRILL[1], 0.8F));
                     }
@@ -798,16 +919,16 @@ final class BunnyGame {
         // новые гости
         int present = 0;
         for (Guest g : guests) {
-            if (g.kind >= 0 && g.kind != Models.K_STRANGER && g.state != G_GONE) {
+            if (g.kind >= 0 && g.kind != Models.K_STRANGER && g.kind != K_FAKE && g.state != G_GONE) {
                 present++;
             }
         }
-        float stopAt = night == BunnyProgress.NIGHTS ? HOUR * 4.6F : HOUR * 5.3F;
+        float stopAt = endless ? Float.MAX_VALUE : night == BunnyProgress.NIGHTS ? HOUR * 4.6F : HOUR * 5.3F;
         nextSpawn -= dt;
         if (nextSpawn <= 0.0F && clock < stopAt && !finaleStarted) {
-            if (present < MAX_GUESTS[night - 1]) {
+            if (present < MAX_GUESTS[night - 1] + (endless && clock > HOUR * 3 ? 1 : 0)) {
                 spawnGuest();
-                nextSpawn = SPAWN_GAP[night - 1] * (0.75F + rnd.nextFloat() * 0.5F) * (1.0F - 0.15F * Math.min(2, mates.size()));
+                nextSpawn = SPAWN_GAP[night - 1] * (0.75F + rnd.nextFloat() * 0.5F) * (1.0F - 0.15F * Math.min(2, mates.size())) / endlessRamp();
             } else {
                 nextSpawn = 3.0F;
             }
@@ -856,7 +977,7 @@ final class BunnyGame {
                             g.seated = true;
                             g.yaw = g.side < 0 ? (float) Math.PI * 0.5F : -(float) Math.PI * 0.5F;
                             g.wait = 0.0F;
-                            g.waitMax = FOOD_PAT[night - 1];
+                            g.waitMax = FOOD_PAT[night - 1] * (up("bell") ? 1.25F : 1.0F);
                         } else if (g.state == G_FINALE_WALK) {
                             g.state = G_FINALE_WAIT;
                             g.seated = true;
@@ -966,8 +1087,26 @@ final class BunnyGame {
         g.path.add(new float[]{5.0F, 2.6F});
         g.path.add(queueSlot(9));
         g.wait = 0.0F;
-        g.waitMax = QUEUE_PAT[night - 1];
+        g.waitMax = QUEUE_PAT[night - 1] * (up("bell") ? 1.25F : 1.0F);
         makeOrder(g);
+        if (!specialDone && night >= 2 && clock > HOUR * 1.2F && (endless || clock < HOUR * 4.6F) && rnd.nextFloat() < 0.2F && !guest) {
+            specialDone = !endless;
+            int[] pool = night == 2 ? new int[]{Lore.SP_OLD, Lore.SP_COURIER}
+                    : night == 3 ? new int[]{Lore.SP_OLD, Lore.SP_DARK, Lore.SP_COURIER}
+                    : clock > HOUR * 3.0F ? new int[]{Lore.SP_GIRL, Lore.SP_DARK, Lore.SP_COURIER, Lore.SP_GIRL}
+                    : new int[]{Lore.SP_DARK, Lore.SP_COURIER, Lore.SP_OLD};
+            g.special = pool[rnd.nextInt(pool.length)];
+            g.kind = switch (g.special) {
+                case Lore.SP_OLD -> Models.K_BEAR;
+                case Lore.SP_DARK -> Models.K_FOX;
+                case Lore.SP_GIRL -> Models.K_CAT;
+                default -> Models.K_DOG;
+            };
+            g.look = g.special * 2;
+            guests.add(g);
+            spawned++;
+            return;
+        }
         int[] ts = Lore.tells(night);
         boolean mimicHere = false;
         for (Guest o : guests) {
@@ -1125,10 +1264,14 @@ final class BunnyGame {
             g.walk = 1.0F;
             g.phase += dt * 6.0F;
             if ((int) (g.phase / Math.PI) != (int) (before / Math.PI)) {
-                audio.sfx("heavy_step", 0.85F + rnd.nextFloat() * 0.1F, distVol(g.x, g.z, 0.9F) + 0.05F);
+                audio3.play("heavy_step", 0.85F + rnd.nextFloat() * 0.1F, distVol(g.x, g.z, 0.9F) + 0.05F, g.x, g.z);
             }
         } else {
             g.walk = Math.max(0.0F, g.walk - dt * 6.0F);
+        }
+        if (hidden && prey == null) {
+            heartbeat(g);
+            return;   // в укрытии Тень тебя не достанет (но ищет рядом)
         }
         g.yaw = (float) Math.atan2((prey == null ? px : prey.x) - g.x, (prey == null ? pz : prey.z) - g.z);
         heartbeat(g);
@@ -1153,6 +1296,17 @@ final class BunnyGame {
     }
 
     private void scare(Guest g) {
+        if (up("charm") && !charmUsed) {
+            charmUsed = true;
+            g.vanishing = true;
+            g.state = G_GONE;
+            g.fade = 0.0F;
+            audio.sfx("vanish", 1.2F, 0.9F);
+            audio.loop(2, "", 0.0F);
+            say(Lore.charmSaved(), 0xFFB8E0A0);
+            return;
+        }
+        scaresNight++;
         phase = P_SCARE;
         scareT = 0.0F;
         scarer = g;
@@ -1319,6 +1473,10 @@ final class BunnyGame {
         cleanT = m.cleanT;
         cleanTable = m.cleanTable;
         target = m.target;
+        boolean shid = hidden;
+        int shs = hideSpot;
+        hidden = m.hidden;
+        hideSpot = m.hideSpot;
         msgT = -1.0F;
         openNote = -1;
         asOther = true;
@@ -1330,6 +1488,10 @@ final class BunnyGame {
         m.cleanT = cleanT;
         m.cleanTable = cleanTable;
         m.hold = holdProgress;
+        m.hidden = hidden;
+        m.hideSpot = hideSpot;
+        hidden = shid;
+        hideSpot = shs;
         // сообщение и записка — лично тому, кто действовал
         if (msgT > 0.0F) {
             m.msgs++;
@@ -1359,7 +1521,7 @@ final class BunnyGame {
 
     /** Хозяин: напарник нажал E у цели a, стоя в (x, z). */
     void mateUse(Mate m, int a, float x, float z, float yaw) {
-        if (phase != P_PLAY || m.busy > 0.0F || a < 0 || a > A_REFUSE || !Diner.free(x, z, RADIUS * 0.5F)) {
+        if (phase != P_PLAY || m.busy > 0.0F || a < 0 || a > A_LAST || !Diner.free(x, z, RADIUS * 0.5F)) {
             return;
         }
         asOther = true;
@@ -1471,6 +1633,7 @@ final class BunnyGame {
         o.writeFloat(moneyPopT);
         o.writeFloat(phoneRing);
         o.writeByte(mimicsServed);
+        o.writeFloat(huntT);
         o.writeByte(Math.min(32, guests.size()));
         for (int i = 0; i < Math.min(32, guests.size()); i++) {
             Guest g = guests.get(i);
@@ -1496,6 +1659,7 @@ final class BunnyGame {
             o.writeByte((g.got[0] ? 1 : 0) | (g.got[1] ? 2 : 0) | (g.seated ? 4 : 0) | (g.vanishing ? 8 : 0) | ((g.tell & 7) << 4));
             o.writeFloat(g.wait);
             o.writeFloat(g.waitMax);
+            o.writeByte(g.special);
         }
         // зайчата: сначала хозяин (место 0), потом напарники
         o.writeByte(mates.size() + 1);
@@ -1512,6 +1676,7 @@ final class BunnyGame {
         o.writeByte(0);
         o.writeUTF("");
         o.writeInt(0);
+        o.writeBoolean(hidden);
         for (Mate m : mates) {
             o.writeByte(m.slot);
             o.writeFloat(m.x);
@@ -1526,12 +1691,15 @@ final class BunnyGame {
             o.writeByte(m.msgs);
             o.writeUTF(m.msg);
             o.writeInt(m.msgColor);
+            o.writeBoolean(m.hidden);
         }
         o.writeByte(soundLog.size());
         for (Object[] s : soundLog) {
             o.writeUTF((String) s[0]);
             o.writeFloat((Float) s[1]);
             o.writeFloat((Float) s[2]);
+            o.writeFloat(s.length > 3 ? (Float) s[3] : Float.NaN);
+            o.writeFloat(s.length > 4 ? (Float) s[4] : Float.NaN);
         }
         soundLog.clear();
     }
@@ -1599,6 +1767,7 @@ final class BunnyGame {
         moneyPopT = in.readFloat();
         phoneRing = in.readFloat();
         mimicsServed = in.readUnsignedByte();
+        huntT = in.readFloat();
         int n = in.readUnsignedByte();
         List<Guest> next = new ArrayList<>();
         for (int i = 0; i < n; i++) {
@@ -1637,6 +1806,7 @@ final class BunnyGame {
             g.tell = (f >> 4) & 7;
             g.wait = in.readFloat();
             g.waitMax = in.readFloat();
+            g.special = in.readUnsignedByte();
             if (fresh) {
                 g.x = g.tx;
                 g.z = g.tz;
@@ -1662,7 +1832,12 @@ final class BunnyGame {
             int msgs = in.readUnsignedByte();
             String text = in.readUTF();
             int color = in.readInt();
+            boolean hid = in.readBoolean();
             if (slot == mySlot) {
+                if (hid != hidden) {
+                    hidden = hid;
+                    placeCam(true);
+                }
                 h0 = a;
                 h1 = b;
                 holdProgress = hold;
@@ -1702,6 +1877,7 @@ final class BunnyGame {
                     m.h0 = a;
                     m.h1 = b;
                     m.hold = hold;
+                    m.hidden = hid;
                     if (!m.seen) {
                         m.x = x;
                         m.z = z;
@@ -1716,7 +1892,13 @@ final class BunnyGame {
             String id = in.readUTF();
             float pitch = in.readFloat();
             float vol = in.readFloat();
-            own.sfx(id, pitch, vol);
+            float sx = in.readFloat();
+            float sz = in.readFloat();
+            if (Float.isNaN(sx) || Float.isNaN(sz)) {
+                own.sfx(id, pitch, vol);
+            } else {
+                own.sfx3(id, pitch, distVol(sx, sz, vol), angleTo(sx, sz));
+            }
         }
         if (ph != phase && ph != P_SCARE) {
             phase = ph;
@@ -1753,7 +1935,7 @@ final class BunnyGame {
             scripted[1] = true;
             blackout();
         }
-        if (night == BunnyProgress.NIGHTS && !finaleStarted && clock > HOUR * 5.0F) {
+        if (night == BunnyProgress.NIGHTS && !endless && !finaleStarted && clock > HOUR * 5.0F) {
             startFinale();
         }
         // стук в подсобке
@@ -2062,7 +2244,15 @@ final class BunnyGame {
         float best = Float.MAX_VALUE;
         float fx = (float) Math.sin(pyaw);
         float fz = (float) Math.cos(pyaw);
-        for (int a = 0; a < 14; a++) {
+        if (hidden) {
+            target = A_HIDE0 + hideSpot;
+            hint = Lore.t("Вылезти", "Get out");
+            return;
+        }
+        for (int a = 0; a <= A_LAST; a++) {
+            if (a == A_REFUSE) {
+                continue;
+            }
             float[] p = spot(a);
             if (p == null) {
                 continue;
@@ -2104,6 +2294,12 @@ final class BunnyGame {
             case A_NOTE -> noteHere() ? new float[]{noteX, noteZ, 1.0F} : null;
             case A_PHONE -> new float[]{Diner.PHONE[0], Diner.PHONE[1], 1.05F};
             case A_REFUSE -> new float[]{Diner.REGISTER[0], Diner.REGISTER[1], 1.1F};
+            case A_HIDE0 -> new float[]{HIDE[0][0], HIDE[0][1], 0.9F};
+            case A_HIDE1 -> new float[]{HIDE[1][0], HIDE[1][1], 0.9F};
+            case A_FAKE -> {
+                Guest f = fake();
+                yield f == null ? null : new float[]{f.x, f.z, 1.4F};
+            }
             default -> {
                 int t = a - A_TABLE;
                 yield t >= 0 && t < 4 ? new float[]{Diner.TABLES[t][0], Diner.TABLES[t][1], 1.65F} : null;
@@ -2190,7 +2386,19 @@ final class BunnyGame {
                 if (g == null) {
                     return null;
                 }
+                if (g.special != 0) {
+                    return Lore.specialLabel(g.special) + Lore.t("  ·  [R] Отказать", "  ·  [R] Refuse");
+                }
+                if (g.tell == Lore.TELL_ORDER) {
+                    return Tr.t("Принять заказ") + " («" + Lore.trapOrder(g.id) + "»)" + Lore.t("  ·  [R] Отказать", "  ·  [R] Refuse");
+                }
                 return night >= 2 ? Tr.t("Принять заказ") + Lore.t("  ·  [R] Отказать", "  ·  [R] Refuse") : Tr.t("Принять заказ");
+            }
+            case A_HIDE0, A_HIDE1 -> {
+                return huntT > 0.0F || night >= 3 ? Lore.hideLabel(a - A_HIDE0) : null;
+            }
+            case A_FAKE -> {
+                return Lore.fakeLabel();
             }
             case A_PHONE -> {
                 return phoneRing > 0.0F ? Lore.t("Снять трубку", "Answer the phone") : Lore.t("Правила смены", "Shift rules");
@@ -2295,6 +2503,8 @@ final class BunnyGame {
         switch (target) {
             case A_REGISTER -> takeOrder();
             case A_REFUSE -> refuseGuest();
+            case A_HIDE0, A_HIDE1 -> toggleHide(target - A_HIDE0);
+            case A_FAKE -> shooFake();
             case A_PHONE -> usePhone();
             case A_FRIDGE -> {
                 if (handFree()) {
@@ -2318,14 +2528,14 @@ final class BunnyGame {
             case A_SODA -> {
                 if (power && handFree()) {
                     give(Models.I_SODA);
-                    busy = 1.1F;
+                    busy = up("coffee") ? 0.55F : 1.1F;
                     audio.sfx("pour", 1.0F, 0.8F);
                 }
             }
             case A_COFFEE -> {
                 if (power && handFree()) {
                     give(Models.I_COFFEE);
-                    busy = 1.4F;
+                    busy = up("coffee") ? 0.7F : 1.4F;
                     audio.sfx("coffee", 1.0F, 0.8F);
                 }
             }
@@ -2388,6 +2598,327 @@ final class BunnyGame {
         }
     }
 
+    // ------------------------------------------------------------------ особые гости
+    private void acceptSpecial(Guest g) {
+        int sp = g.special;
+        g.special = 0;
+        busy = 0.5F;
+        switch (sp) {
+            case Lore.SP_DARK -> {
+                P.runClean = false;
+                line(Lore.specialWho(sp), Lore.specialBad(sp));
+                leave(g);
+                blackout();
+            }
+            case Lore.SP_GIRL -> {
+                P.runClean = false;
+                line(Lore.specialWho(sp), Lore.specialBad(sp));
+                g.state = G_LEAVE;
+                g.path.clear();
+                g.pi = 0;
+                g.path.add(new float[]{Diner.AISLE_X, Diner.AISLE_Z});
+                g.path.add(new float[]{Diner.DOORWAY[0], Diner.DOORWAY[1] - 0.6F});
+                g.path.add(new float[]{Diner.DOORWAY[0], Diner.DOORWAY[1] + 0.8F});
+                g.mimicT = -1.0F;
+                nextHunt = clock + 4.0F;
+                audio.sfx("music_box", 1.0F, 0.6F);
+            }
+            default -> {
+                line(Lore.specialWho(sp), Lore.specialGood(sp));
+                earned += 15;
+                moneyPop = 15;
+                moneyPopT = 1.6F;
+                audio.sfx("cash", 1.0F, 0.8F);
+                leave(g);
+            }
+        }
+    }
+
+    private void refuseSpecial(Guest g) {
+        int sp = g.special;
+        g.special = 0;
+        busy = 0.5F;
+        if (sp == Lore.SP_GIRL) {
+            line(Lore.specialWho(sp), Lore.specialGood(sp));
+            earned += 3;
+            moneyPop = 3;
+            moneyPopT = 1.6F;
+            vanish(g, true);
+            leave(g);
+        } else if (sp == Lore.SP_DARK) {
+            line(Lore.specialWho(sp), Lore.specialGood(sp));
+            leave(g);
+        } else {
+            line(Lore.specialWho(sp), Lore.specialBad(sp));
+            leave(g);
+        }
+    }
+
+    // ------------------------------------------------------------------ охота и прятки
+    private void startHunt() {
+        huntT = night >= 5 ? 28.0F : 24.0F;
+        Guest h = new Guest();
+        h.kind = K_SHADOW;
+        h.state = G_HUNT;
+        boolean nearDoor = nearest(Diner.DOORWAY[0], Diner.DOORWAY[1]) < 5.0F;
+        h.x = nearDoor ? Diner.DOOR_IN[0] : Diner.DOORWAY[0];
+        h.z = nearDoor ? Diner.DOOR_IN[1] : Diner.DOORWAY[1] - 0.3F;
+        h.fade = 1.0F;
+        h.t = 0.0F;
+        guests.add(h);
+        audio.sfx("sting", 0.8F, 0.8F);
+        audio3.play("whisper", 0.9F, 0.9F, h.x, h.z);
+        say(Lore.huntStart(), 0xFFFF7060);
+    }
+
+    private Guest hunter() {
+        for (Guest g : guests) {
+            if (g.state == G_HUNT && !g.vanishing) {
+                return g;
+            }
+        }
+        return null;
+    }
+
+    private void updateHunt(float dt, Input in) {
+        if (huntT <= 0.0F) {
+            breath = Math.min(1.0F, breath + dt / 3.0F);
+            if ((night >= 3 || endless) && !finaleStarted && clock >= nextHunt && phase == P_PLAY && !guest) {
+                nextHunt = clock + HOUR * (1.6F + rnd.nextFloat() * 0.8F) / endlessRamp();
+                startHunt();
+            }
+            return;
+        }
+        huntT -= dt;
+        Guest g = hunter();
+        if (g == null) {
+            huntT = 0.0F;
+            return;
+        }
+        if (huntT <= 0.0F) {
+            huntT = 0.0F;
+            vanish(g, false);
+            audio.loop(2, "", 0.0F);
+            say(Lore.huntEnd(), 0xFFB8E0A0);
+            return;
+        }
+        // цель: ближайший, кто не спрятался; если все в укрытиях — к укрытию хозяина («нюхает»)
+        float tx;
+        float tz;
+        Mate prey = null;
+        boolean preyHost;
+        float best = Float.MAX_VALUE;
+        tx = g.x;
+        tz = g.z;
+        preyHost = false;
+        if (!hidden) {
+            best = dist(px, pz, g.x, g.z);
+            tx = px;
+            tz = pz;
+            preyHost = true;
+        }
+        for (Mate m : mates) {
+            if (m.hidden) {
+                continue;
+            }
+            float d0 = dist(m.x, m.z, g.x, g.z);
+            if (d0 < best) {
+                best = d0;
+                tx = m.x;
+                tz = m.z;
+                prey = m;
+                preyHost = false;
+            }
+        }
+        if (best == Float.MAX_VALUE) {
+            // все спрятались: бродит по залу и кухне, иногда проходит мимо укрытия
+            huntWander -= dt;
+            if (huntWander <= 0.0F || huntWx < 0.0F) {
+                huntWander = 3.5F + rnd.nextFloat() * 2.5F;
+                if (rnd.nextFloat() < 0.3F) {
+                    huntWander = 2.0F + rnd.nextFloat();
+                    float[] h = HIDE[hideSpot];
+                    huntWx = h[0] + (rnd.nextFloat() - 0.5F) * 1.6F;
+                    huntWz = h[1] + (rnd.nextFloat() - 0.5F) * 1.6F;
+                } else {
+                    float[][] pts = {{8.6F, 6.2F}, {5.2F, 2.6F}, {12.0F, 3.0F}, {2.0F, 6.5F}, {12.5F, 9.0F}, {6.0F, 9.2F}};
+                    float[] q = pts[rnd.nextInt(pts.length)];
+                    huntWx = q[0];
+                    huntWz = q[1];
+                }
+            }
+            tx = huntWx;
+            tz = huntWz;
+        } else {
+            huntWx = -1.0F;
+        }
+        float dist0 = dist(tx, tz, g.x, g.z);
+        float speed = (1.35F + 0.1F * Math.max(0, night - 3)) * Math.min(1.6F, endlessRamp()) * dt;
+        if (dist0 > 0.3F) {
+            float k = Math.min(speed, dist0) / dist0;
+            float before = g.phase;
+            g.x += (tx - g.x) * k;
+            g.z += (tz - g.z) * k;
+            g.walk = 1.0F;
+            g.phase += dt * 6.5F;
+            g.yaw = (float) Math.atan2(tx - g.x, tz - g.z);
+            if ((int) (g.phase / Math.PI) != (int) (before / Math.PI)) {
+                audio3.play("heavy_step", 0.8F + rnd.nextFloat() * 0.1F, distVol(g.x, g.z, 1.0F) + 0.08F, g.x, g.z);
+            }
+        } else {
+            g.walk = Math.max(0.0F, g.walk - dt * 6.0F);
+        }
+        heartbeat(g);
+        if (best != Float.MAX_VALUE && best < 0.75F && wakeT <= 0.0F && g.t > 3.0F) {
+            huntT = 0.0F;
+            if (coop) {
+                coopScare(g, preyHost ? null : prey);
+            } else {
+                scare(g);
+            }
+            return;
+        }
+        // хозяин в укрытии: Тень рядом — надо не дышать (Shift)
+        if (hidden && !guest) {
+            float near = dist(HIDE[hideSpot][0], HIDE[hideSpot][1], g.x, g.z);
+            boolean hold = in.run;
+            if (hold) {
+                breath = Math.max(0.0F, breath - dt / 8.0F);
+            } else {
+                breath = Math.min(1.0F, breath + dt / 3.0F);
+            }
+            if (near < 1.3F && (!hold || breath <= 0.0F) && !gasped && g.t > 3.0F) {
+                gasped = true;
+                say(Lore.gasp(), 0xFFE87060);
+                audio.sfx("breath", 1.3F, 0.9F);
+                hidden = false;
+                placeCam(true);
+                huntT = 0.0F;
+                if (coop) {
+                    coopScare(g, null);
+                } else {
+                    scare(g);
+                }
+            }
+        }
+    }
+
+    private void toggleHide(int spot) {
+        if (hidden) {
+            hidden = false;
+            audio.sfx("slide", 1.1F, 0.5F);
+            placeCam(true);
+            return;
+        }
+        hidden = true;
+        hideSpot = Math.max(0, Math.min(1, spot));
+        breath = 1.0F;
+        gasped = false;
+        busy = 0.4F;
+        audio.sfx("slide", 0.9F, 0.6F);
+        personalSay(Lore.hidden(), 0xFFD8D0E8);
+        placeCam(true);
+    }
+
+    private void personalSay(String text, int color) {
+        boolean was = personal;
+        personal = true;
+        say(text, color);
+        personal = was;
+    }
+
+    // ------------------------------------------------------------------ двойник зайчонка и прочее
+    private Guest fake() {
+        for (Guest g : guests) {
+            if (g.kind == K_FAKE && !g.vanishing && g.state == G_FAKE) {
+                return g;
+            }
+        }
+        return null;
+    }
+
+    private void shooFake() {
+        Guest f = fake();
+        if (f == null) {
+            return;
+        }
+        busy = 0.4F;
+        vanish(f, true);
+        earned += 3;
+        moneyPop = 3;
+        moneyPopT = 1.6F;
+        say(Lore.fakeCaught(), 0xFFB8E0A0);
+    }
+
+    private void updateExtras(float dt) {
+        // запасные пробки
+        if (!power) {
+            blackoutT += dt;
+            if (up("fuse") && blackoutT > 20.0F) {
+                restorePower(false);
+                say(Lore.t("Запасные пробки сработали: свет вернулся.", "The spare fuses kicked in: the lights are back."), 0xFFB8E0A0);
+            }
+        } else {
+            blackoutT = 0.0F;
+        }
+        // особый гость у кассы говорит свою просьбу
+        Guest r = atRegister();
+        if (r != null && r.special != 0 && !r.spoke) {
+            r.spoke = true;
+            line(Lore.specialWho(r.special), Lore.specialAsk(r.special));
+        }
+        if (r != null && r.tell == Lore.TELL_ORDER && !r.spoke) {
+            r.spoke = true;
+            line(guestName(r), Lore.trapOrder(r.id));
+            audio.sfx("whisper", 1.1F, 0.4F);
+        }
+        // двойник
+        Guest f = fake();
+        if (f == null) {
+            if ((night >= 3 || coop || endless) && !finaleStarted && clock >= fakeNext) {
+                fakeNext = clock + HOUR * (1.3F + rnd.nextFloat()) / endlessRamp();
+                Guest g = new Guest();
+                g.kind = K_FAKE;
+                g.state = G_FAKE;
+                g.look = coop && !mates.isEmpty() ? mates.get(rnd.nextInt(mates.size())).slot : 0;
+                g.x = Diner.DOORWAY[0];
+                g.z = Diner.DOORWAY[1] - 0.2F;
+                g.speed = 1.6F;
+                g.fade = 1.0F;
+                g.mimicT = 20.0F;
+                g.path.add(new float[]{12.5F, 9.2F});
+                g.path.add(new float[]{5.0F, 9.2F});
+                g.path.add(new float[]{5.0F, 1.9F});
+                g.path.add(new float[]{2.9F, 1.9F});
+                g.path.add(new float[]{1.25F, 5.0F});
+                guests.add(g);
+                if (night >= 4 || rnd.nextBoolean()) {
+                    say(Lore.fakeArrives(), 0xFFE8C060);
+                }
+            }
+            return;
+        }
+        walk(f, dt);
+        f.mimicT -= dt;
+        if (f.mimicT <= 0.0F) {
+            for (int i = 0; i < 2; i++) {
+                if (grill[i] >= 0.0F) {
+                    grill[i] = -1.0F;
+                    break;
+                }
+            }
+            for (int t = 0; t < 4; t++) {
+                if (tables[t] == T_FREE) {
+                    tables[t] = T_DIRTY;
+                    break;
+                }
+            }
+            audio3.play("scratch", 1.0F, 0.8F, f.x, f.z);
+            say(Lore.fakeStole(), 0xFFE87060);
+            vanish(f, false);
+        }
+    }
+
     /** R у кассы: отказать гостю. Чужого это прогоняет, обычного — обижает. */
     private void refuseGuest() {
         Guest g = atRegister();
@@ -2395,6 +2926,10 @@ final class BunnyGame {
             return;
         }
         busy = 0.5F;
+        if (g.special != 0) {
+            refuseSpecial(g);
+            return;
+        }
         if (g.tell != 0) {
             mimicsCaught++;
             P.mimicsCaught++;
@@ -2435,6 +2970,7 @@ final class BunnyGame {
             }
             g.mimicT = -1.0F;
             mimicsServed++;
+            P.runClean = false;
             if (tables[g.table] == T_TAKEN) {
                 tables[g.table] = T_DIRTY;
             }
@@ -2523,6 +3059,7 @@ final class BunnyGame {
         busy = 0.6F;
         audio.sfx("phone_pick", 1.0F, 0.8F);
         if (phoneBadNow) {
+            P.runClean = false;
             line("???", Lore.badCall(rnd.nextInt(4)));
             audio.sfx("breath", 0.8F, 0.8F);
             lateScare = 2.2F;
@@ -2535,6 +3072,10 @@ final class BunnyGame {
     private void takeOrder() {
         Guest g = atRegister();
         if (g == null) {
+            return;
+        }
+        if (g.special != 0 && g.special != Lore.SP_OLD) {
+            acceptSpecial(g);
             return;
         }
         List<Integer> free = new ArrayList<>();
@@ -2561,6 +3102,14 @@ final class BunnyGame {
         g.path.add(new float[]{sx, Diner.TABLES[t][1]});
         busy = 0.5F;
         audio.sfx("register", 1.0F, 0.7F);
+        if (g.special == Lore.SP_OLD) {
+            line(Lore.specialWho(g.special), Lore.specialGood(g.special));
+            earned += 10;
+            moneyPop = 10;
+            moneyPopT = 1.6F;
+            g.special = 0;
+            return;
+        }
         if (g.tell != 0) {
             g.mimicT = 10.0F + rnd.nextFloat() * 8.0F;
         }
@@ -2801,15 +3350,20 @@ final class BunnyGame {
         dyn.draw(r);
         overlays(r);
         float red = phase == P_SCARE ? Math.max(0.0F, 0.5F - scareT * 0.2F) : Math.max(0.0F, dazeT * 0.22F);
+        if (huntT > 0.0F && phase == P_PLAY) {
+            red = Math.max(red, 0.2F + 0.07F * (float) Math.sin(realTime * 5.0F));
+        }
         float noise = phase == P_SCARE ? 0.14F : (!power ? 0.05F : 0.02F);
         r.post(red, noise, fadeBlack, (int) (realTime * 60.0F));
     }
+
+    private final Models.Pose fakePose = new Models.Pose();
 
     private void buildDynamic() {
         Mesh m = dyn;
         m.flags(Raster.CULL);
         // зайчонок
-        if (phase != P_SCARE) {
+        if (phase != P_SCARE && !hidden) {
             m.curZone = Diner.zoneAt(px, pz);
             Models.blob(m, px, pz, 0.24F, 0.012F);
             // камера вплотную (тесный угол): зайчонок становится полупрозрачным «ситом», чтобы не закрывать обзор
@@ -2818,6 +3372,9 @@ final class BunnyGame {
             Models.bunny(m, px, 0.0F, pz, pyaw, pose, h0, h1, false, Math.min(16, ba));
         }
         for (Mate o : mates) {
+            if (o.hidden) {
+                continue;
+            }
             m.curZone = Diner.zoneAt(o.x, o.z);
             Models.blob(m, o.x, o.z, 0.24F, 0.012F);
             Models.coat = o.slot;
@@ -2831,8 +3388,19 @@ final class BunnyGame {
                 continue;
             }
             m.curZone = Diner.zoneAt(g.x, g.z);
-            if (!g.seated && g.state != G_WINDOW) {
+            if (!g.seated && g.state != G_WINDOW && g.kind != K_FAKE) {
                 Models.blob(m, g.x, g.z, g.kind == K_SHADOW ? 0.3F : 0.26F, 0.011F);
+            }
+            if (g.kind == K_FAKE) {
+                // двойник: точь-в-точь зайчонок, только без тени и с дёргающейся головой
+                fakePose.phase = g.phase;
+                fakePose.walk = g.walk;
+                fakePose.breathe = realTime * 2.2F;
+                fakePose.ear = (float) Math.sin(realTime * 23.0F) * 0.5F;
+                Models.coat = g.look % 3;
+                Models.bunny(m, g.x, 0.0F, g.z, g.yaw + (float) Math.sin(realTime * 17.0F) * 0.08F, fakePose, 0, 0, false, a);
+                Models.coat = 0;
+                continue;
             }
             if (g.kind == K_SHADOW) {
                 Models.Pose sp = shadowPose;
