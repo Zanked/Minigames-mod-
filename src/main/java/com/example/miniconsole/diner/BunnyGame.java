@@ -771,6 +771,10 @@ final class BunnyGame {
         if (hidden) {
             // из укрытия видно только щель: камера низко, на месте зайчонка
             float[] h = HIDE[Math.max(0, Math.min(1, hideSpot))];
+            // из укрытия смотришь только «наружу» (от стойки/полок), в стену не повернуться
+            float face = -(float) Math.PI * 0.5F;
+            float rel = (float) Math.atan2(Math.sin(camYaw - face), Math.cos(camYaw - face));
+            camYaw = face + clamp(rel, -1.25F, 1.25F);
             camX = h[0] + (float) Math.sin(camYaw) * 0.1F;
             camY = 0.62F;
             camZ = h[1] + (float) Math.cos(camYaw) * 0.1F;
@@ -2812,6 +2816,7 @@ final class BunnyGame {
         }
         hidden = true;
         hideSpot = Math.max(0, Math.min(1, spot));
+        camYaw = -(float) Math.PI * 0.5F;
         breath = 1.0F;
         gasped = false;
         busy = 0.4F;
