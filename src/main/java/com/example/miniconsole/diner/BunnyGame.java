@@ -2425,6 +2425,9 @@ final class BunnyGame {
             if (g.state != G_WAIT && g.state != G_EAT) {
                 continue;
             }
+            if (g.state == G_EAT) {
+                g.mimicT = Math.min(g.mimicT, 2.5F);   // получил еду — сразу перестаёт притворяться
+            }
             g.mimicT -= dt;
             g.headYaw = (float) Math.sin(realTime * 9.0F) * 0.35F * Math.max(0.0F, 1.0F - g.mimicT / 4.0F);
             if (g.mimicT > 0.0F) {
@@ -2559,7 +2562,7 @@ final class BunnyGame {
         busy = 0.5F;
         audio.sfx("register", 1.0F, 0.7F);
         if (g.tell != 0) {
-            g.mimicT = 14.0F + rnd.nextFloat() * 12.0F;
+            g.mimicT = 10.0F + rnd.nextFloat() * 8.0F;
         }
         line(guestName(g), Story.orderLine(g.order[0], g.order[1], rnd.nextInt(3)) + " " + Tr.t("(столик ") + (t + 1) + ")");
     }

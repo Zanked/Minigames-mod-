@@ -301,12 +301,15 @@ final class Models {
             m.tint(fur);
             m.box(-0.04F, hs - 0.04F, -0.03F, 0.04F, hs + 0.16F, 0.03F);
         } else if (tell == Lore.TELL_GRIN) {
+            // улыбка от уха до уха — поверх морды (у лиса, пса и медведя морда выступает вперёд)
+            float gz = kind == K_FOX ? 0.301F : kind == K_DOG ? 0.271F : kind == K_BEAR ? 0.251F : 0.181F;
             m.tint(0xFF0A0606);
-            m.box(-0.155F, 0.055F, 0.181F, 0.155F, 0.1F, 0.192F, Mesh.F_NORTH);
+            m.box(-0.17F, 0.035F, gz, 0.17F, 0.105F, gz + 0.014F, Mesh.F_NORTH);
             m.tint(0xFFE8E0D0);
-            for (int i = 0; i < 6; i++) {
-                float tx = -0.13F + i * 0.052F;
-                m.box(tx, 0.085F, 0.192F, tx + 0.022F, 0.1F, 0.194F, Mesh.F_NORTH);
+            for (int i = 0; i < 7; i++) {
+                float tx = -0.155F + i * 0.046F;
+                m.box(tx, 0.08F, gz + 0.014F, tx + 0.024F, 0.105F, gz + 0.017F, Mesh.F_NORTH);
+                m.box(tx + 0.012F, 0.035F, gz + 0.014F, tx + 0.034F, 0.055F, gz + 0.017F, Mesh.F_NORTH);
             }
         } else if (tell == Lore.TELL_EYES) {
             int keep = m.curFlags;
