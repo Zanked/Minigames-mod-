@@ -264,6 +264,9 @@ final class BunnyGame {
     final float[] grill = {-1.0F, -1.0F};             // -1 пусто, иначе секунд на гриле
     boolean power = true;
     private float flickerT;
+    private float strobeT;
+    private int strobeBits;
+    private float backDipT;
     private float doorOpen;
     private boolean doorWasOpen;
     private int guestSeq;
@@ -554,6 +557,7 @@ final class BunnyGame {
             return;
         }
         updateLights(dt);
+        camDt = dt;
         placeCam(false);
         pickTarget();
         // личные сообщения («лапки заняты») напарникам не показываются
@@ -767,6 +771,13 @@ final class BunnyGame {
         return dist;
     }
 
+    /** Шаг кадра для сглаживания камеры: одинаковая плавность при 30 и при 240 FPS. */
+    private float camDt = 1.0F / 60.0F;
+
+    private static float smooth(float k60, float dt) {
+        return 1.0F - (float) Math.pow(1.0F - k60, Math.max(0.0F, Math.min(0.25F, dt)) * 60.0F);
+    }
+
     private void placeCam(boolean snap) {
         if (hidden) {
             // из укрытия видно только щель: камера низко, на месте зайчонка
@@ -778,7 +789,7 @@ final class BunnyGame {
             camX = h[0] + (float) Math.sin(camYaw) * 0.1F;
             camY = 0.62F;
             camZ = h[1] + (float) Math.cos(camYaw) * 0.1F;
-            viewPitch += (clamp(camPitch - 0.3F, -0.25F, 0.4F) - viewPitch) * 0.2F;
+            viewPitch += (clamp(camPitch - 0.3F, -0.25F, 0.4F) - viewPitch) * smooth(0.2F, camDt);
             camDistNow = 0.4F;
             return;
         }
@@ -799,14 +810,14 @@ final class BunnyGame {
         if (snap) {
             viewPitch = pitch;
         } else {
-            viewPitch += (pitch - viewPitch) * 0.12F;
+            viewPitch += (pitch - viewPitch) * smooth(0.12F, camDt);
         }
         // расстояние считаем для фактического (сглаженного) наклона, чтобы камера не влетала в мебель на переходе
         dist = camReach(tx, ty, tz, camYaw, viewPitch, want);
         if (snap || dist < camDistNow) {
             camDistNow = dist;
         } else {
-            camDistNow += (dist - camDistNow) * 0.15F;
+            camDistNow += (dist - camDistNow) * smooth(0.15F, camDt);
         }
         float cp = (float) Math.cos(viewPitch);
         float fx = (float) Math.sin(camYaw) * cp;
@@ -1584,6 +1595,7 @@ final class BunnyGame {
         }
         shake = Math.max(0.0F, shake - dt * 2.0F);
         setAmbient();
+        camDt = dt;
         placeCam(false);
         pickTarget();
         if (in.use && target != A_NONE) {
@@ -2201,10 +2213,16 @@ final class BunnyGame {
         flickerT = Math.max(0.0F, flickerT - dt);
         Mesh.Light[] L = d.lights;
         float base = power ? (finaleStarted && dawn <= 0.0F ? 0.55F : 1.0F) : 0.0F;
+        // мигание при сбое: новое состояние ламп раз в ~70 мс, а не каждый кадр — иначе на 144 Гц это жёсткий стробоскоп
+        strobeT -= dt;
+        if (strobeT <= 0.0F) {
+            strobeT = 0.055F + rnd.nextFloat() * 0.05F;
+            strobeBits = rnd.nextInt();
+        }
         for (int i = Diner.L_KITCHEN; i <= Diner.L_HALL3; i++) {
             float v = base;
             if (flickerT > 0.0F && power && i != Diner.L_KITCHEN) {
-                v = rnd.nextFloat() < 0.45F ? 0.1F : 1.0F;
+                v = ((strobeBits >> ((i * 3) & 31)) & 7) < 4 ? 0.1F : 1.0F;
             }
             L[i].on = v;
         }
@@ -2213,7 +2231,12 @@ final class BunnyGame {
             neon = 0.25F;
         }
         L[Diner.L_NEON].on = neon;
-        L[Diner.L_BACK].on = rnd.nextFloat() < (power ? 0.015F : 0.06F) ? 0.2F : (power ? 1.0F : 0.75F);
+        // лампа в подсобке: редкие короткие провалы с частотой в секунду, не зависящей от FPS
+        backDipT -= dt;
+        if (backDipT <= 0.0F && rnd.nextFloat() < dt * (power ? 0.9F : 3.6F)) {
+            backDipT = 0.06F + rnd.nextFloat() * 0.06F;
+        }
+        L[Diner.L_BACK].on = backDipT > 0.0F ? 0.2F : (power ? 1.0F : 0.75F);
         L[Diner.L_EXIT].on = 1.0F;
         boolean grillOn = power && (grill[0] >= 0.0F || grill[1] >= 0.0F);
         L[Diner.L_GRILL].on = grillOn ? 0.8F + 0.2F * (float) Math.sin(realTime * 9.0F) : 0.0F;

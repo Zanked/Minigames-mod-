@@ -164,7 +164,7 @@ final class Diner {
         m.curZone = Z_BACK;
         m.tex(Textures.CONCRETE).tint(0xFFFFFFFF);
         m.floor(BX0, HALL_D, BX1, BZ1, 0.0F, true, 1.0F);
-        m.floor(DOOR_X0, HALL_D - 0.01F, DOOR_X1, HALL_D + 0.01F, 0.001F, true, 1.0F);
+        m.floor(DOOR_X0, HALL_D - 0.01F, DOOR_X1, HALL_D + 0.01F, 0.006F, true, 1.0F);
         m.tint(0xFF707070);
         m.floor(BX0, HALL_D, BX1, BZ1, BH, false, 1.0F);
         m.tex(Textures.BRICK).tint(0xFFFFFFFF);

@@ -128,6 +128,8 @@ final class DinerGame {
 
     // ---- кадр
     private DynamicTexture tex;
+    /** Сколько GUI-единиц в одном пикселе кадра игры. */
+    private float pxScale = 1.0F;
     private ResourceLocation texId;
 
     // ---- звук: петли по каналам
@@ -237,14 +239,20 @@ final class DinerGame {
             opened(nowMs);
         }
         step(dt);
-        // размер кадра: около 3.5 физических пикселя на пиксель игры, как PS1 на большом экране
+        // размер кадра: целое число физических пикселей на пиксель игры (около 3.5), чтобы все «пиксели» были одной
+        // ширины — при дробном масштабе часть столбцов шире других, и картинка рябит при повороте камеры
         double gs = Minecraft.getInstance().getWindow().getGuiScale();
-        int fh = Math.max(120, Math.min(BunnyEngine.MAX_H, (int) Math.round(rh * gs / 3.5)));
-        int fw = Math.round(fh * (float) rw / Math.max(1, rh));
-        if (fw > BunnyEngine.MAX_W) {
-            fw = BunnyEngine.MAX_W;
-            fh = Math.max(16, Math.round(fw * (float) rh / Math.max(1, rw)));
+        double physW = rw * gs;
+        double physH = rh * gs;
+        double target = Math.max(120.0, Math.min(BunnyEngine.MAX_H, physH / 3.5));
+        int pk = Math.max(1, (int) Math.round(physH / target));
+        while ((int) Math.ceil(physH / pk) > BunnyEngine.MAX_H || (int) Math.ceil(physW / pk) > BunnyEngine.MAX_W) {
+            pk++;
         }
+        int fh = Math.max(16, (int) Math.ceil(physH / pk));
+        int fw = Math.max(16, (int) Math.ceil(physW / pk));
+        float frameScale = (float) (pk / gs);
+        this.pxScale = frameScale;
         RenderSystem.enableBlend();
         g.fill(rx, ry, rx + rw, ry + rh, 0xFF000000);
         if (ui != U_CARD) {
@@ -253,7 +261,19 @@ final class DinerGame {
                 logo();
             }
             upload();
-            g.blit(texId, rx, ry, rw, rh, 0.0F, 0.0F, eng.frameW(), eng.frameH(), BunnyEngine.MAX_W, BunnyEngine.MAX_H);
+            int ew = eng.frameW();
+            int eh = eng.frameH();
+            if (ew == fw && eh == fh) {
+                g.enableScissor(rx, ry, rx + rw, ry + rh);
+                g.pose().pushPose();
+                g.pose().translate(rx, ry, 0.0F);
+                g.pose().scale(frameScale, frameScale, 1.0F);
+                g.blit(texId, 0, 0, ew, eh, 0.0F, 0.0F, ew, eh, BunnyEngine.MAX_W, BunnyEngine.MAX_H);
+                g.pose().popPose();
+                g.disableScissor();
+            } else {
+                g.blit(texId, rx, ry, rw, rh, 0.0F, 0.0F, ew, eh, BunnyEngine.MAX_W, BunnyEngine.MAX_H);
+            }
         }
         switch (ui) {
             case U_TITLE -> renderTitle();
@@ -444,7 +464,7 @@ final class DinerGame {
         int y = 10;
         eng.pixelText(t, x + sc, y + sc, sc, 0xFF1A0820);
         eng.pixelText(t, x, y, sc, 0xFFF08CF8);
-        logoBottom = Math.round((y + 8 * sc) * (float) rh / Math.max(1, eng.frameH()));
+        logoBottom = Math.round((y + 8 * sc) * pxScale);
     }
 
     // ------------------------------------------------------------------ текст с обводкой

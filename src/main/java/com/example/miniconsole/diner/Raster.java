@@ -1,8 +1,8 @@
 package com.example.miniconsole.diner;
 
 /**
- * Программный растеризатор «как на PS1»: маленький кадр (до 400x228), вершины прилипают к целым пикселям (дрожание),
- * текстуры без перспективной коррекции (плывут), цвет вершин по Гуро, туман по глубине, упорядоченный дизеринг 4x4 и
+ * Программный растеризатор в духе PS1: маленький кадр (до 400x228), но без «болезней» PS1 — вершины с подпикселной
+ * точностью (не дрожат), текстуры с перспективной коррекцией (не плывут), цвет вершин по Гуро, туман по глубине, упорядоченный дизеринг 4x4 и
  * 15-битный цвет. Прозрачность — только «сито» (пиксели через один по матрице Байера), как делали на старых приставках.
  * <p>
  * Не зависит от Minecraft: кадр лежит в {@link #px} (ARGB), его заливает в текстуру OsBunnyGame или превью в PNG.
@@ -162,13 +162,17 @@ final class Raster {
                     put(n++, vx[i], vy[i], vz[i], v, i * 8);
                 }
                 if (inI != inJ) {
-                    float k = (NEAR - vz[i]) / (vz[j] - vz[i]);
+                    // всегда от вершины перед камерой к вершине за ней: у соседних треугольников общая точка
+                    // получается бит в бит одинаковой, и по краю не бегают «искры»-щели
+                    int a0 = inI ? i : j;
+                    int b0 = inI ? j : i;
+                    float k = (NEAR - vz[a0]) / (vz[b0] - vz[a0]);
                     int o = n * 8;
-                    pa[o] = vx[i] + (vx[j] - vx[i]) * k;
-                    pa[o + 1] = vy[i] + (vy[j] - vy[i]) * k;
+                    pa[o] = vx[a0] + (vx[b0] - vx[a0]) * k;
+                    pa[o + 1] = vy[a0] + (vy[b0] - vy[a0]) * k;
                     pa[o + 2] = NEAR;
                     for (int a = 3; a < 8; a++) {
-                        pa[o + a] = v[i * 8 + a] + (v[j * 8 + a] - v[i * 8 + a]) * k;
+                        pa[o + a] = v[a0 * 8 + a] + (v[b0 * 8 + a] - v[a0 * 8 + a]) * k;
                     }
                     n++;
                 }
@@ -183,10 +187,9 @@ final class Raster {
             int o = i * 8;
             float z = pa[o + 2];
             float iz = 1.0F / z;
-            float x = Math.round(ccx + pa[o] * iz * focal);
-            float y = Math.round(ccy - pa[o + 1] * iz * focal);
-            sx[i] = Math.max(-8192.0F, Math.min(8192.0F, x));
-            syy[i] = Math.max(-8192.0F, Math.min(8192.0F, y));
+            // подпиксельные координаты без обрезки: обрезка по ±8192 искажала большие стены и пол вплотную к камере
+            sx[i] = ccx + pa[o] * iz * focal;
+            syy[i] = ccy - pa[o + 1] * iz * focal;
             siz[i] = iz;
             sfog[i] = Math.max(0.0F, Math.min(1.0F, (z - fogStart) * fr)) * fogK;
         }
@@ -252,24 +255,33 @@ final class Raster {
         double zA = siz[i0];
         double zX = ((siz[i1] - zA) * dy2 - (siz[i2] - zA) * dy1) * inv;
         double zY = ((siz[i2] - zA) * dx1 - (siz[i1] - zA) * dx2) * inv;
-        double uA = pa[p0 + 3];
-        double uX = ((pa[p1 + 3] - uA) * dy2 - (pa[p2 + 3] - uA) * dy1) * inv;
-        double uY = ((pa[p2 + 3] - uA) * dx1 - (pa[p1 + 3] - uA) * dx2) * inv;
-        double vA = pa[p0 + 4];
-        double vX = ((pa[p1 + 4] - vA) * dy2 - (pa[p2 + 4] - vA) * dy1) * inv;
-        double vY = ((pa[p2 + 4] - vA) * dx1 - (pa[p1 + 4] - vA) * dx2) * inv;
-        double rA = pa[p0 + 5];
-        double rX = ((pa[p1 + 5] - rA) * dy2 - (pa[p2 + 5] - rA) * dy1) * inv;
-        double rY = ((pa[p2 + 5] - rA) * dx1 - (pa[p1 + 5] - rA) * dx2) * inv;
-        double gA = pa[p0 + 6];
-        double gX = ((pa[p1 + 6] - gA) * dy2 - (pa[p2 + 6] - gA) * dy1) * inv;
-        double gY = ((pa[p2 + 6] - gA) * dx1 - (pa[p1 + 6] - gA) * dx2) * inv;
-        double bA = pa[p0 + 7];
-        double bX = ((pa[p1 + 7] - bA) * dy2 - (pa[p2 + 7] - bA) * dy1) * inv;
-        double bY = ((pa[p2 + 7] - bA) * dx1 - (pa[p1 + 7] - bA) * dx2) * inv;
-        double fA = sfog[i0];
-        double fX = ((sfog[i1] - fA) * dy2 - (sfog[i2] - fA) * dy1) * inv;
-        double fY = ((sfog[i2] - fA) * dx1 - (sfog[i1] - fA) * dx2) * inv;
+        // перспективная коррекция: по экрану линейны attr/z и 1/z, а не сами attr
+        double w0 = siz[i0];
+        double w1 = siz[i1];
+        double w2 = siz[i2];
+        double uA = pa[p0 + 3] * w0;
+        double uX = ((pa[p1 + 3] * w1 - uA) * dy2 - (pa[p2 + 3] * w2 - uA) * dy1) * inv;
+        double uY = ((pa[p2 + 3] * w2 - uA) * dx1 - (pa[p1 + 3] * w1 - uA) * dx2) * inv;
+        double vA = pa[p0 + 4] * w0;
+        double vX = ((pa[p1 + 4] * w1 - vA) * dy2 - (pa[p2 + 4] * w2 - vA) * dy1) * inv;
+        double vY = ((pa[p2 + 4] * w2 - vA) * dx1 - (pa[p1 + 4] * w1 - vA) * dx2) * inv;
+        double rA = pa[p0 + 5] * w0;
+        double rX = ((pa[p1 + 5] * w1 - rA) * dy2 - (pa[p2 + 5] * w2 - rA) * dy1) * inv;
+        double rY = ((pa[p2 + 5] * w2 - rA) * dx1 - (pa[p1 + 5] * w1 - rA) * dx2) * inv;
+        double gA = pa[p0 + 6] * w0;
+        double gX = ((pa[p1 + 6] * w1 - gA) * dy2 - (pa[p2 + 6] * w2 - gA) * dy1) * inv;
+        double gY = ((pa[p2 + 6] * w2 - gA) * dx1 - (pa[p1 + 6] * w1 - gA) * dx2) * inv;
+        double bA = pa[p0 + 7] * w0;
+        double bX = ((pa[p1 + 7] * w1 - bA) * dy2 - (pa[p2 + 7] * w2 - bA) * dy1) * inv;
+        double bY = ((pa[p2 + 7] * w2 - bA) * dx1 - (pa[p1 + 7] * w1 - bA) * dx2) * inv;
+        // пределы текстурных координат треугольника: на самом краю округление не выскочит за них
+        double uMin = Math.min(pa[p0 + 3], Math.min(pa[p1 + 3], pa[p2 + 3]));
+        double uMax = Math.max(pa[p0 + 3], Math.max(pa[p1 + 3], pa[p2 + 3])) - 1e-3;
+        double vMin = Math.min(pa[p0 + 4], Math.min(pa[p1 + 4], pa[p2 + 4]));
+        double vMax = Math.max(pa[p0 + 4], Math.max(pa[p1 + 4], pa[p2 + 4])) - 1e-3;
+        double fA = sfog[i0] * w0;
+        double fX = ((sfog[i1] * w1 - fA) * dy2 - (sfog[i2] * w2 - fA) * dy1) * inv;
+        double fY = ((sfog[i2] * w2 - fA) * dx1 - (sfog[i1] * w1 - fA) * dx2) * inv;
 
         // рёбра: e(x, y) >= 0 внутри
         double a0 = y1 - y2;
@@ -282,10 +294,13 @@ final class Raster {
         double b2 = x1 - x0;
         double c2 = x0 * y1 - x1 * y0;
 
-        final int[] tp = t.p;
-        final int tw = t.wm;
-        final int th = t.hm;
-        final int ts = t.shift;
+        final int[] tp0 = t.level(0);
+        final int[] tp1 = t.level(1);
+        final int[] tp2 = t.level(2);
+        final int[] tp3 = t.level(3);
+        final int tw0 = t.wm;
+        final int th0 = t.hm;
+        final int ts0 = t.shift;
         final boolean cut = (flags & CUTOUT) != 0;
         final boolean sieve = alpha16 < 16;
         final int fr0 = (fogC >> 16) & 255;
@@ -315,15 +330,34 @@ final class Raster {
                     int idx = row + x;
                     float zf = (float) z;
                     if (zf > zb[idx] && (!sieve || BAYER[dRow | (x & 3)] < alpha16)) {
-                        int tu = ((int) Math.floor(u)) & tw;
-                        int tv = ((int) Math.floor(vv)) & th;
-                        int tc = tp[(tv << ts) | tu];
+                        double pz = 1.0 / z;
+                        double uu = u * pz;
+                        double vq = vv * pz;
+                        uu = uu < uMin ? uMin : (uu > uMax ? uMax : uu);
+                        vq = vq < vMin ? vMin : (vq > vMax ? vMax : vq);
+                        // сколько текселей приходится на пиксель экрана -> уровень уменьшенной копии
+                        double dux = (uX - uu * zX) * pz;
+                        double dvx = (vX - vq * zX) * pz;
+                        double duy = (uY - uu * zY) * pz;
+                        double dvy = (vY - vq * zY) * pz;
+                        double rho = Math.max(dux * dux + dvx * dvx, duy * duy + dvy * dvy);
+                        int iu = (int) Math.floor(uu);
+                        int iv = (int) Math.floor(vq);
+                        int tc;
+                        if (rho < 1.0) {
+                            tc = tp0[((iv & th0) << ts0) | (iu & tw0)];
+                        } else {
+                            int lv = rho < 4.0 ? 1 : (rho < 16.0 ? 2 : 3);
+                            int[] tl = lv == 1 ? tp1 : (lv == 2 ? tp2 : tp3);
+                            tc = tl[(((iv >> lv) & t.levelHm(lv)) << t.levelShift(lv)) | ((iu >> lv) & t.levelWm(lv))];
+                        }
                         if (!cut || (tc >>> 24) >= 128) {
-                            int cr = (int) (((tc >> 16) & 255) * r);
-                            int cg = (int) (((tc >> 8) & 255) * g);
-                            int cb = (int) ((tc & 255) * b);
-                            if (f > 0.0) {
-                                float ff = (float) Math.min(1.0, f);
+                            int cr = (int) (((tc >> 16) & 255) * (r * pz));
+                            int cg = (int) (((tc >> 8) & 255) * (g * pz));
+                            int cb = (int) ((tc & 255) * (b * pz));
+                            double fz = f * pz;
+                            if (fz > 0.0) {
+                                float ff = (float) Math.min(1.0, fz);
                                 cr += (int) ((fr0 - cr) * ff);
                                 cg += (int) ((fg0 - cg) * ff);
                                 cb += (int) ((fb0 - cb) * ff);
