@@ -583,19 +583,19 @@ public final class MysteryUi implements MSoft {
                     o.writeByte(2);
                     g.write(o);
                 }));
+                // духам и в конце — все роли (после снимка: гость сначала узнаёт, что выбыл)
+                for (int i = 1; i < MysteryGame.MAX; i++) {
+                    MysteryGame.Player pl = g.players[i];
+                    if (pl.here && !pl.bot && (pl.spirit || g.phase == MysteryGame.END) && !rolesAll[i]) {
+                        sendRoles();
+                        break;
+                    }
+                }
             }
             rosterT -= dt;
             if (rosterT <= 0) {
                 rosterT = 2.0F;
                 sendRoster();
-            }
-            // духам и в конце — все роли
-            for (int i = 1; i < MysteryGame.MAX; i++) {
-                MysteryGame.Player pl = g.players[i];
-                if (pl.here && !pl.bot && (pl.spirit || g.phase == MysteryGame.END) && !rolesAll[i]) {
-                    sendRoles();
-                    break;
-                }
             }
         }
         sound(g.events);

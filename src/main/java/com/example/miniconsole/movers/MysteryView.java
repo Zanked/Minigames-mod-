@@ -211,18 +211,35 @@ final class MysteryView {
         boolean all = my.spirit && (!inside || outdoors || !roomy(map, eyeL, xi, zi));
         int tile = MysteryMap.tileOf(eyeL, ex, ez);
         float far2 = (r.far + 4) * (r.far + 4);
-        if (all || !inside) {
+        nVis = 0;
+        if (all || !inside || NO_PVS) {
             for (int l = 0; l < MysteryMap.LV; l++) {
                 for (MMesh mm : art.tiles[l]) {
-                    drawTile(mm, ex, ez, far2);
+                    collect(mm, ex, ez, far2);
                 }
             }
         } else {
             for (int v : map.pvs[tile]) {
                 int l = v / (MysteryMap.TW * MysteryMap.TD);
                 int tt = v % (MysteryMap.TW * MysteryMap.TD);
-                drawTile(art.tiles[l][tt], ex, ez, far2);
+                collect(art.tiles[l][tt], ex, ez, far2);
             }
+        }
+        // ближние куски первыми: дальние пиксели отбрасываются проверкой глубины
+        for (int i = 1; i < nVis; i++) {
+            MMesh m0 = vis[i];
+            float d0 = visD[i];
+            int j = i - 1;
+            while (j >= 0 && visD[j] > d0) {
+                vis[j + 1] = vis[j];
+                visD[j + 1] = visD[j];
+                j--;
+            }
+            vis[j + 1] = m0;
+            visD[j + 1] = d0;
+        }
+        for (int i = 0; i < nVis; i++) {
+            vis[i].drawStatic(r, MRaster.CULL);
         }
         if ((outdoors || all || eyeL == 1 && windowNear(map, xi, zi)) && r.sphere(art.exterior.bx, art.exterior.by, art.exterior.bz, art.exterior.br)) {
             art.exterior.drawStatic(r, MRaster.CULL);
@@ -370,17 +387,25 @@ final class MysteryView {
         return false;
     }
 
-    private void drawTile(MMesh mm, float ex, float ez, float far2) {
+    /** Для проверок: рисовать всё без таблицы видимости. */
+    static boolean NO_PVS;
+    private final MMesh[] vis = new MMesh[MysteryMap.LV * MysteryMap.TW * MysteryMap.TD];
+    private final float[] visD = new float[MysteryMap.LV * MysteryMap.TW * MysteryMap.TD];
+    private int nVis;
+
+    private void collect(MMesh mm, float ex, float ez, float far2) {
         if (mm.count == 0) {
             return;
         }
         float dx = mm.bx - ex;
         float dz = mm.bz - ez;
         float lim = (float) Math.sqrt(far2) + mm.br;
-        if (dx * dx + dz * dz > lim * lim || !r.sphere(mm.bx, mm.by, mm.bz, mm.br)) {
+        float d2 = dx * dx + dz * dz;
+        if (d2 > lim * lim || !r.sphere(mm.bx, mm.by, mm.bz, mm.br)) {
             return;
         }
-        mm.drawStatic(r, MRaster.CULL);
+        vis[nVis] = mm;
+        visD[nVis++] = d2;
     }
 
     private void drawCat(MysteryGame g, MysteryArt art, MysteryGame.Player p, int i, int me, MysteryGame.Player my, float ex, float ey, float ez,
@@ -398,15 +423,16 @@ final class MysteryView {
             if (!viewerSpirit) {
                 return;
             }
-            MRig.tint = 1.5F;
-            float fy = p.spiritY - 0.9F + (float) Math.sin(t * 2 + i) * 0.08F;
-            MRig.draw(r, parts, p.b.x, fy, p.b.z, p.yaw, t * 3, 0.15F, p.emote == 1 ? MRig.CHEER : MRig.STAND, t, 0.0F, 0.85F);
+            // дух: поменьше, парит и чуть светится
+            MRig.tint = 1.1F;
+            float fy = p.spiritY - 0.75F + (float) Math.sin(t * 2 + i) * 0.08F;
+            MRig.draw(r, parts, p.b.x, fy, p.b.z, p.yaw, t * 3, 0.15F, p.emote == 1 ? MRig.CHEER : MRig.STAND, t, 0.0F, 0.7F);
             MRig.tint = 1.0F;
             for (int k = 0; k < 3; k++) {
                 float a = t * 1.5F + k * 2.1F + i;
                 MRig.dot(r, p.b.x + (float) Math.cos(a) * 0.35F, fy + 0.2F + k * 0.2F, p.b.z + (float) Math.sin(a) * 0.35F, 0.03F, 0xCFE8FF, rx, rz);
             }
-            tag(p, i, p.b.x, fy + 1.15F, p.b.z, ex, ey, ez);
+            tag(p, i, p.b.x, fy + 0.95F, p.b.z, ex, ey, ez);
             return;
         }
         if (!p.alive) {

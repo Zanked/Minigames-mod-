@@ -16,15 +16,17 @@ final class MysteryBot {
 
     private static final float[] THINK = {0.55F, 0.4F, 0.28F, 0.2F};
     private static final float[] REACT = {1.0F, 0.65F, 0.42F, 0.26F};
-    private static final float[] AIM_ERR = {0.17F, 0.11F, 0.07F, 0.045F};
+    private static final float[] AIM_ERR = {0.1F, 0.085F, 0.07F, 0.045F};
     private static final float[] SIGHT = {13, 17, 21, 25};
     private static final float[] FOV = {1.05F, 1.25F, 1.45F, 1.65F};
     private static final float[] TURN = {7.0F, 8.5F, 10.5F, 12.5F};
     /** Подозрение, после которого детектив решается стрелять. */
+    /** Пауза злодея между нападениями (новички не устраивают резню). */
+    private static final float[] KILL_GAP = {16, 9, 4, 0};
     private static final float[] GUN_RUMOR = {14, 11, 9, 7};
-    private static final float[] LEAD = {0.0F, 0.4F, 0.75F, 0.95F};
+    private static final float[] LEAD = {0.45F, 0.6F, 0.75F, 0.95F};
     /** Шанс разглядеть замах подушкой. */
-    private static final float[] NOTICE = {0.2F, 0.3F, 0.4F, 0.5F};
+    private static final float[] NOTICE = {0.4F, 0.4F, 0.4F, 0.5F};
     private static final float[] SURE = {70, 85, 100, 110};
 
     private static final int M_COIN = 0;
@@ -37,6 +39,7 @@ final class MysteryBot {
     private static final int M_SHOOT = 7;
     private static final int M_FOLLOW = 8;
     private static final int M_CAMP = 9;
+    private static final int M_IDLE = 10;
 
     final int me;
     final int level;
@@ -87,6 +90,7 @@ final class MysteryBot {
         this.me = me;
         this.level = Math.max(EASY, Math.min(MASTER, level));
         this.rnd = new Random(seed * 31 + me);
+        this.side = (rnd.nextFloat() - 0.5F) * 0.5F;
         thinkT = rnd.nextFloat() * 0.3F;
         reset();
     }
@@ -104,6 +108,13 @@ final class MysteryBot {
         emoteCd = 1 + rnd.nextFloat() * 3;
         camp = rnd.nextFloat() < (level >= HARD ? 0.75F : 0.45F);
         campT = 0;
+        greed = 0.35F + rnd.nextFloat() * 0.65F;
+        wander = rnd.nextFloat();
+        shy = rnd.nextFloat();
+        activity = A_NONE;
+        idleT = 0;
+        buddy = -1;
+        java.util.Arrays.fill(roomVisits, 0);
     }
 
     void tick(MysteryGame g, float dt) {
@@ -420,44 +431,241 @@ final class MysteryBot {
         return best;
     }
 
+    // ------------------------------------------------------------------ мирные занятия: у каждого бота свой характер
+    private static final int A_NONE = 0;
+    private static final int A_COIN = 1;
+    private static final int A_EXPLORE = 2;
+    private static final int A_HIDE = 3;
+    private static final int A_BUDDY = 4;
+    private int activity;
+    /** Пауза на месте (оглядеться, эмоция, посидеть в укрытии). */
+    private float idleT;
+    private boolean idleSneak;
+    private float lookYaw;
+    private float greed;
+    private float wander;
+    private float shy;
+    private int buddy = -1;
+    private float buddyT;
+    private final int[] roomVisits = new int[64];
+    private static int[] hideCells;
+
     private void coinsOrRoam(MysteryGame g, MysteryGame.Player p) {
-        if (coinCell == null) {
-            coinCell = new boolean[MysteryMap.LV * MysteryMap.W * MysteryMap.D];
+        if (idleT > 0) {
+            mode = M_IDLE;
+            path = null;
+            return;
         }
-        java.util.Arrays.fill(coinCell, false);
-        boolean any = false;
-        for (int c : g.coins) {
-            if (c >= 0) {
-                coinCell[c] = true;
-                any = true;
+        boolean walking = path != null && pathI < path.length;
+        if (walking && activity == A_COIN && coinStillThere(g)) {
+            return;
+        }
+        if (walking && (activity == A_EXPLORE || activity == A_HIDE)) {
+            return;
+        }
+        if (activity == A_BUDDY && buddy >= 0 && buddyT > 0 && g.players[buddy].alive) {
+            buddyT -= THINK[level];
+            MysteryGame.Player f = g.players[buddy];
+            float d = (float) Math.hypot(f.b.x - p.b.x, f.b.z - p.b.z) + (f.b.lvl != p.b.lvl ? 10 : 0);
+            if (d > 2.5F) {
+                mode = M_FOLLOW;
+                int goal = MysteryMap.idx(f.b.lvl, (int) Math.floor(f.b.x), (int) Math.floor(f.b.z));
+                if (!walking || pathGoal != goal) {
+                    go(g, p, c -> MysteryMap.lvlOf(c) == f.b.lvl && Math.abs(MysteryMap.xOf(c) - (int) f.b.x) + Math.abs(MysteryMap.zOf(c) - (int) f.b.z) <= 1, goal);
+                }
+            } else {
+                path = null;
+                mode = M_IDLE;
+                lookYaw = (float) Math.atan2(f.b.x - p.b.x, f.b.z - p.b.z);
             }
+            return;
         }
-        if (any && (mode != M_COIN || path == null || pathGoal < 0 || !coinCell[pathGoal] || pathI >= path.length)) {
-            mode = M_COIN;
-            go(g, p, c -> coinCell[c], -2);
+        // дошёл: в укрытии посидеть, иначе иногда остановиться оглядеться
+        if (activity == A_HIDE && !walking) {
+            activity = A_NONE;
+            idleT = 5 + rnd.nextFloat() * 8;
+            idleSneak = true;
+            lookYaw = rnd.nextFloat() * 6.28F;
+            return;
+        }
+        if (activity != A_NONE && !walking && rnd.nextFloat() < 0.4F) {
+            activity = A_NONE;
+            idleT = 0.6F + rnd.nextFloat() * 2.2F;
+            idleSneak = false;
+            lookYaw = p.yaw + (rnd.nextFloat() - 0.5F) * 3;
+            if (emoteCd <= 0 && rnd.nextFloat() < 0.15F) {
+                p.wantEmote = rnd.nextInt(3);
+                emoteCd = 10;
+            }
+            return;
+        }
+        // выбрать новое занятие по характеру
+        boolean anyCoin = false;
+        for (int c : g.coins) {
+            anyCoin |= c >= 0;
+        }
+        float scared = suspicion() > 30 || g.hunt ? 1 : Math.min(1, g.knocks.size() * 0.35F);
+        float wCoin = anyCoin ? greed * 2.2F : 0;
+        float wExplore = 0.35F + wander;
+        float wHide = p.role == MysteryGame.KILLER ? 0.05F : shy * 0.45F + scared * 0.8F;
+        float wBuddy = p.role == MysteryGame.KILLER ? 0.15F : 0.25F + scared * 1.4F;
+        float pick = rnd.nextFloat() * (wCoin + wExplore + wHide + wBuddy);
+        if ((pick -= wCoin) < 0) {
+            activity = A_COIN;
+            pickCoin(g, p);
             if (path != null) {
                 return;
             }
-        } else if (any && mode == M_COIN && path != null) {
+        } else if ((pick -= wExplore) < 0) {
+            activity = A_EXPLORE;
+            explore(g, p);
+            return;
+        } else if ((pick -= wHide) < 0) {
+            activity = A_HIDE;
+            hide(g, p);
+            if (path != null) {
+                return;
+            }
+        } else {
+            int f = nearestOther(g, p);
+            if (f >= 0) {
+                activity = A_BUDDY;
+                buddy = f;
+                buddyT = 6 + rnd.nextFloat() * 10;
+                return;
+            }
+        }
+        activity = A_EXPLORE;
+        explore(g, p);
+    }
+
+    private float suspicion() {
+        float m = 0;
+        for (float v : suspicion) {
+            m = Math.max(m, v);
+        }
+        return m;
+    }
+
+    private boolean coinStillThere(MysteryGame g) {
+        for (int c : g.coins) {
+            if (c == pathGoal) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Монетка: не обязательно ближайшая — одна из трёх ближних (иначе все боты бегут одной дорогой). */
+    private void pickCoin(MysteryGame g, MysteryGame.Player p) {
+        int[] best = {-1, -1, -1};
+        float[] bd = {1e9F, 1e9F, 1e9F};
+        for (int c : g.coins) {
+            if (c < 0) {
+                continue;
+            }
+            float d = (float) Math.hypot(MysteryMap.xOf(c) + 0.5F - p.b.x, MysteryMap.zOf(c) + 0.5F - p.b.z)
+                    + Math.abs(MysteryMap.lvlOf(c) - p.b.lvl) * 9 + rnd.nextFloat() * 3;
+            for (int k = 0; k < 3; k++) {
+                if (d < bd[k]) {
+                    for (int m = 2; m > k; m--) {
+                        bd[m] = bd[m - 1];
+                        best[m] = best[m - 1];
+                    }
+                    bd[k] = d;
+                    best[k] = c;
+                    break;
+                }
+            }
+        }
+        int n = best[2] >= 0 ? 3 : best[1] >= 0 ? 2 : best[0] >= 0 ? 1 : 0;
+        if (n == 0) {
+            path = null;
             return;
         }
-        if (mode != M_ROAM || path == null || pathI >= path.length) {
-            roam(g, p);
+        int goal = best[rnd.nextFloat() < 0.55F ? 0 : rnd.nextInt(n)];
+        mode = M_COIN;
+        go(g, p, c -> c == goal, goal);
+    }
+
+    /** Прогулка в комнату, где бот давно не был (на любом этаже). */
+    private void explore(MysteryGame g, MysteryGame.Player p) {
+        mode = M_ROAM;
+        MysteryMap map = g.map;
+        int here = map.roomAt(p.b.lvl, p.b.x, p.b.z);
+        int bestRoom = -1;
+        float bs = -1e9F;
+        for (int r = 0; r < map.rooms.size() && r < roomVisits.length; r++) {
+            if (r == here) {
+                continue;
+            }
+            MysteryMap.Room room = map.rooms.get(r);
+            float d = (float) Math.hypot((room.x0 + room.x1) / 2.0F - p.b.x, (room.z0 + room.z1) / 2.0F - p.b.z) + Math.abs(room.lvl - p.b.lvl) * 8;
+            float score = -roomVisits[r] * 6 - d * 0.25F + rnd.nextFloat() * 10;
+            if (score > bs) {
+                bs = score;
+                bestRoom = r;
+            }
         }
+        int goal = -1;
+        if (bestRoom >= 0) {
+            roomVisits[bestRoom]++;
+            MysteryMap.Room room = map.rooms.get(bestRoom);
+            for (int k = 0; k < 20 && goal < 0; k++) {
+                int x = room.x0 + rnd.nextInt(room.x1 - room.x0 + 1);
+                int z = room.z0 + rnd.nextInt(room.z1 - room.z0 + 1);
+                if (map.walkable(room.lvl, x, z) && map.kind[MysteryMap.idx(room.lvl, x, z)] != MysteryMap.STAIR) {
+                    goal = MysteryMap.idx(room.lvl, x, z);
+                }
+            }
+        }
+        if (goal < 0) {
+            int[] cells = map.coinCells;
+            goal = cells[rnd.nextInt(cells.length)];
+        }
+        int target = goal;
+        roamCell = goal;
+        go(g, p, c -> c == target, target);
+    }
+
+    /** Спрятаться в шторах, кустах или шариках неподалёку. */
+    private void hide(MysteryGame g, MysteryGame.Player p) {
+        if (hideCells == null) {
+            java.util.List<Integer> list = new java.util.ArrayList<>();
+            for (int c = 0; c < g.map.hide.length; c++) {
+                if (g.map.hide[c] && g.map.walkable(MysteryMap.lvlOf(c), MysteryMap.xOf(c), MysteryMap.zOf(c))) {
+                    list.add(c);
+                }
+            }
+            hideCells = list.stream().mapToInt(Integer::intValue).toArray();
+        }
+        int best = -1;
+        float bd = 1e9F;
+        for (int c : hideCells) {
+            float d = (float) Math.hypot(MysteryMap.xOf(c) - p.b.x, MysteryMap.zOf(c) - p.b.z) + Math.abs(MysteryMap.lvlOf(c) - p.b.lvl) * 10
+                    + rnd.nextFloat() * 6;
+            boolean taken = false;
+            for (MysteryGame.Player q : g.players) {
+                taken |= q != p && q.here && q.alive && q.b.lvl == MysteryMap.lvlOf(c)
+                        && (int) Math.floor(q.b.x) == MysteryMap.xOf(c) && (int) Math.floor(q.b.z) == MysteryMap.zOf(c);
+            }
+            if (!taken && d < bd) {
+                bd = d;
+                best = c;
+            }
+        }
+        if (best < 0 || bd > 30) {
+            path = null;
+            return;
+        }
+        mode = M_ROAM;
+        int goal = best;
+        go(g, p, c -> c == goal, goal);
     }
 
     private void roam(MysteryGame g, MysteryGame.Player p) {
-        mode = M_ROAM;
-        int[] cells = g.map.coinCells;
-        for (int k = 0; k < 6; k++) {
-            int c = cells[rnd.nextInt(cells.length)];
-            if (Math.hypot(MysteryMap.xOf(c) - p.b.x, MysteryMap.zOf(c) - p.b.z) > 6) {
-                roamCell = c;
-                break;
-            }
-        }
-        int goal = roamCell;
-        go(g, p, c -> c == goal, goal);
+        activity = A_EXPLORE;
+        explore(g, p);
     }
 
     private void flee(MysteryGame g, MysteryGame.Player p, float kx, float kz) {
@@ -509,8 +717,8 @@ final class MysteryBot {
             }
         }
         // первые секунды — притворяться: монетки
-        float calm = level >= HARD ? 10 : 16;
-        if (g.time < calm && !g.hunt) {
+        float calm = level >= HARD ? 10 : level == NORMAL ? 16 : 30;
+        if ((g.time < calm || sinceAttack < KILL_GAP[level] && escapeT <= 0) && !g.hunt) {
             coinsOrRoam(g, p);
             return;
         }
@@ -729,14 +937,50 @@ final class MysteryBot {
             p.inS = level >= HARD ? strafeDir * 0.6F : 0;
             return;
         }
+        if (mode == M_IDLE) {
+            // стоит: оглядывается, в укрытии — крадётся на месте
+            idleT -= dt;
+            if (rnd.nextFloat() < dt * 0.7F) {
+                lookYaw = p.yaw + (rnd.nextFloat() - 0.5F) * 2.5F;
+            }
+            turn(p, lookYaw, dt * 0.35F);
+            p.pitch *= 0.95F;
+            p.inSneak = idleSneak;
+            if (idleT <= 0) {
+                mode = M_ROAM;
+                thinkT = 0;
+            }
+            return;
+        }
         if (path == null || pathI >= path.length) {
             path = null;
             return;
+        }
+        // срезать углы: если до дальней точки пути идти по прямой свободно — идти прямо к ней
+        smoothT -= dt;
+        if (smoothT <= 0) {
+            smoothT = 0.2F;
+            for (int j = Math.min(path.length - 1, pathI + 5); j > pathI; j--) {
+                if (straight(g, p, j)) {
+                    pathI = j;
+                    break;
+                }
+            }
         }
         int c = path[pathI];
         float tx = MysteryMap.xOf(c) + 0.5F;
         float tz = MysteryMap.zOf(c) + 0.5F;
         int tl = MysteryMap.lvlOf(c);
+        // свой «ряд»: на открытом месте каждый бот идёт чуть в стороне от центра клеток
+        if (tl == p.b.lvl && g.map.kind[c] != MysteryMap.STAIR && open3(g.map, c)) {
+            float hx = tx - p.b.x;
+            float hz = tz - p.b.z;
+            float hl = (float) Math.hypot(hx, hz);
+            if (hl > 0.6F) {
+                tx += hz / hl * side;
+                tz -= hx / hl * side;
+            }
+        }
         float dx = tx - p.b.x;
         float dz = tz - p.b.z;
         float d = (float) Math.hypot(dx, dz);
@@ -793,6 +1037,59 @@ final class MysteryBot {
         }
     }
 
+    private float smoothT;
+    private final float side;
+
+    /** Все 8 соседей клетки проходимы (можно идти не по центру). */
+    private static boolean open3(MysteryMap map, int c) {
+        int l = MysteryMap.lvlOf(c);
+        int x = MysteryMap.xOf(c);
+        int z = MysteryMap.zOf(c);
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                if (!map.walkable(l, x + dx, z + dz)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Можно ли пройти по прямой от бота до точки пути j (тот же этаж, без лестниц и тайных ходов). */
+    private boolean straight(MysteryGame g, MysteryGame.Player p, int j) {
+        MysteryMap map = g.map;
+        for (int k = Math.max(pathI, 1); k <= j; k++) {
+            if (farStep(path[k - 1], path[k])) {
+                return false;
+            }
+        }
+        for (int k = pathI; k <= j; k++) {
+            int c = path[k];
+            if (MysteryMap.lvlOf(c) != p.b.lvl || map.kind[c] == MysteryMap.STAIR) {
+                return false;
+            }
+        }
+        float bx = MysteryMap.xOf(path[j]) + 0.5F;
+        float bz = MysteryMap.zOf(path[j]) + 0.5F;
+        float dx = bx - p.b.x;
+        float dz = bz - p.b.z;
+        float len = (float) Math.hypot(dx, dz);
+        int n = Math.max(1, (int) Math.ceil(len / 0.2F));
+        float r = 0.36F;
+        for (int i = 0; i <= n; i++) {
+            float x = p.b.x + dx * i / n;
+            float z = p.b.z + dz * i / n;
+            for (int q = 0; q < 4; q++) {
+                int cx = (int) Math.floor(x + ((q & 1) == 0 ? -r : r));
+                int cz = (int) Math.floor(z + ((q & 2) == 0 ? -r : r));
+                if (!map.walkable(p.b.lvl, cx, cz) || map.kind[MysteryMap.idx(p.b.lvl, cx, cz)] == MysteryMap.STAIR) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     /** Шаг пути через тайный ход (клетки не соседние). */
     private static boolean farStep(int a, int b) {
         return Math.abs(MysteryMap.xOf(a) - MysteryMap.xOf(b)) > 1 || Math.abs(MysteryMap.zOf(a) - MysteryMap.zOf(b)) > 1;
@@ -835,14 +1132,15 @@ final class MysteryBot {
             }
             int w = curWit;
             // чем дольше без добычи, тем смелее
-            float patience = level >= HARD ? 20 : 30;
+            float patience = level >= HARD ? 20 : level == NORMAL ? 30 : 50;
             boolean bold = g.hunt || rageT > 0 || w == 0 || !witArmed && (w == 1 && sinceAttack > patience || w <= 2 && sinceAttack > patience * 2)
-                    || level == EASY && easyBold;
+                    ;
             if (d < 3.5F) {
                 turn(p, (float) Math.atan2(dx, dz), dt * 2);
                 p.inF = d > 1.0F ? 1 : 0;
             }
-            if (p.pillow && d < MysteryGame.MELEE_RANGE - 0.15F && p.atkCd <= 0 && bold && q.b.lvl == p.b.lvl) {
+            boolean ready = level >= HARD || rnd.nextFloat() < dt * (level == EASY ? 1.0F : 3.0F);
+            if (p.pillow && d < MysteryGame.MELEE_RANGE - 0.15F && p.atkCd <= 0 && bold && ready && q.b.lvl == p.b.lvl) {
                 p.wantAttack = true;
                 sinceAttack = 0;
                 if (w > 0 && witNear >= 0 && level >= NORMAL) {

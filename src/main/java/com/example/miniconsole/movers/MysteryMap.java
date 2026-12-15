@@ -551,7 +551,7 @@ final class MysteryMap {
         L = 0;
         set(L, 4, 4, 28, 21, WALL);
         styleRect(L, 5, 5, 16, 12, S_CELLAR, "Винный погреб");
-        styleRect(L, 18, 5, 28, 12, S_BOILER, "Котельная");
+        styleRect(L, 18, 5, 27, 12, S_BOILER, "Котельная");
         styleRect(L, 5, 14, 16, 20, S_STORE, "Кладовая");
         styleRect(L, 18, 14, 27, 20, S_SECRET, "Тайная комната");
         doorAt(L, 17, 9);
@@ -944,43 +944,117 @@ final class MysteryMap {
         return (l * TD + tz) * TW + tx;
     }
 
+    /** Луч видимости проходит сквозь клетку. */
+    private boolean pvsOpen(int l, int x, int z) {
+        if (!inside(x, z)) {
+            return false;
+        }
+        int c = idx(l, x, z);
+        byte k = kind[c];
+        if (k == FLOOR || k == GRASS || k == STAIR || k == SOLID || k == FENCE || k == WINDOW) {
+            return true;
+        }
+        return k == VOID && (stairId[c] >= 0 || l == 2 && outdoor[idx(1, x, z)]);
+    }
+
+    /**
+     * Таблица видимости кусков 4x4: из нескольких точек каждого куска во все стороны пускаем лучи и отмечаем все
+     * куски, через которые луч прошёл, и тот, где упёрся (там стена или шкаф). Сквозь проёмы лестниц луч заглядывает
+     * на соседний этаж, со второго этажа из окна — во двор. Потом таблица расширяется на соседние куски: предметы
+     * на границе кусков и толщина стен не теряются.
+     */
     private void computePvs() {
         int n = LV * TW * TD;
         boolean[][] vis = new boolean[n][n];
-        java.util.Random rnd = new java.util.Random(7);
+        int rays = 192;
+        float[] cs = new float[rays];
+        float[] sn = new float[rays];
+        for (int i = 0; i < rays; i++) {
+            cs[i] = (float) Math.cos(i * Math.PI * 2 / rays);
+            sn[i] = (float) Math.sin(i * Math.PI * 2 / rays);
+        }
+        float[][] pts = {{0.5F, 0.5F}, {3.5F, 0.5F}, {0.5F, 3.5F}, {3.5F, 3.5F}, {2.0F, 2.0F}, {2.0F, 0.5F}, {0.5F, 2.0F}, {3.5F, 2.0F}, {2.0F, 3.5F}};
         for (int l = 0; l < LV; l++) {
-            for (int a = 0; a < TW * TD; a++) {
-                int ta = l * TW * TD + a;
+            for (int t = 0; t < TW * TD; t++) {
+                int ta = l * TW * TD + t;
                 vis[ta][ta] = true;
-                for (int b = a + 1; b < TW * TD; b++) {
-                    int tb = l * TW * TD + b;
-                    int ax = a % TW;
-                    int az = a / TW;
-                    int bx = b % TW;
-                    int bz = b / TW;
-                    float dist = (float) Math.hypot((ax - bx) * TILE, (az - bz) * TILE);
-                    if (dist > 40) {
-                        continue;
-                    }
-                    boolean ok = Math.abs(ax - bx) <= 1 && Math.abs(az - bz) <= 1;
-                    // лучи между случайными точками кусков (и углами)
-                    for (int k = 0; k < 24 && !ok; k++) {
-                        float px = ax * TILE + 0.2F + rnd.nextFloat() * (TILE - 0.4F);
-                        float pz = az * TILE + 0.2F + rnd.nextFloat() * (TILE - 0.4F);
-                        float qx = bx * TILE + 0.2F + rnd.nextFloat() * (TILE - 0.4F);
-                        float qz = bz * TILE + 0.2F + rnd.nextFloat() * (TILE - 0.4F);
-                        if (!seeThrough(l, (int) px, (int) pz) || !seeThrough(l, (int) qx, (int) qz)) {
+                int tx = t % TW;
+                int tz = t / TW;
+                for (float[] pt : pts) {
+                    float ox = tx * TILE + pt[0];
+                    float oz = tz * TILE + pt[1];
+                    if (!pvsOpen(l, (int) ox, (int) oz)) {
+                        // точка в стене: сдвинуться к ближайшей открытой клетке куска
+                        boolean found = false;
+                        for (int dz = 0; dz < TILE && !found; dz++) {
+                            for (int dx = 0; dx < TILE && !found; dx++) {
+                                if (pvsOpen(l, tx * TILE + dx, tz * TILE + dz)) {
+                                    ox = tx * TILE + dx + 0.5F;
+                                    oz = tz * TILE + dz + 0.5F;
+                                    found = true;
+                                }
+                            }
+                        }
+                        if (!found) {
                             continue;
                         }
-                        ok = line(l, px, pz, qx, qz, true);
                     }
-                    if (ok) {
-                        vis[ta][tb] = true;
-                        vis[tb][ta] = true;
+                    for (int r = 0; r < rays; r++) {
+                        float x = ox;
+                        float z = oz;
+                        for (int step = 0; step < 90; step++) {
+                            x += cs[r] * 0.45F;
+                            z += sn[r] * 0.45F;
+                            int xi = (int) Math.floor(x);
+                            int zi = (int) Math.floor(z);
+                            if (!inside(xi, zi)) {
+                                break;
+                            }
+                            int tb = l * TW * TD + (zi / TILE) * TW + xi / TILE;
+                            vis[ta][tb] = true;
+                            int c = idx(l, xi, zi);
+                            if (l == 2 && outdoor[idx(1, xi, zi)]) {
+                                vis[ta][TW * TD + (zi / TILE) * TW + xi / TILE] = true;
+                            }
+                            if (kind[c] == VOID && stairId[c] >= 0 && l > 0) {
+                                vis[ta][(l - 1) * TW * TD + (zi / TILE) * TW + xi / TILE] = true;
+                            }
+                            if (kind[c] == STAIR && l + 1 < LV) {
+                                vis[ta][(l + 1) * TW * TD + (zi / TILE) * TW + xi / TILE] = true;
+                            }
+                            if (!pvsOpen(l, xi, zi)) {
+                                break;
+                            }
+                        }
                     }
                 }
             }
         }
+        // расширить на соседние куски того же этажа
+        boolean[][] grown = new boolean[n][n];
+        for (int a = 0; a < n; a++) {
+            for (int b = 0; b < n; b++) {
+                if (!vis[a][b]) {
+                    continue;
+                }
+                int lb = b / (TW * TD);
+                int bt = b % (TW * TD);
+                int bx = bt % TW;
+                int bz = bt / TW;
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = bx + dx;
+                        int nz = bz + dz;
+                        if (nx >= 0 && nz >= 0 && nx < TW && nz < TD) {
+                            int u = lb * TW * TD + nz * TW + nx;
+                            grown[a][u] = true;
+                            grown[u][a] = true;
+                        }
+                    }
+                }
+            }
+        }
+        vis = grown;
         // между этажами — через лестничные проёмы
         boolean[][] base = new boolean[n][];
         for (int i = 0; i < n; i++) {
