@@ -15,5 +15,8 @@
   "item.miniconsole.game_boom.players": "1–4 игрока",
   "item.miniconsole.game.hint": "ПКМ по телевизору — вставить диск",
   "message.miniconsole.no_disc": "Вставь диск с игрой: ПКМ по телевизору коробкой с игрой",
-  "message.miniconsole.inserted": "Диск вставлен: %s · ПКМ — играть, Shift + ПКМ — достать"
+  "message.miniconsole.inserted": "Диск вставлен: %s · ПКМ — играть, Shift + ПКМ — достать",
+  "item.miniconsole.game_mystery": "Диск: Тайна особняка",
+  "item.miniconsole.game_mystery.genre": "Детектив от первого лица · котики, подушки и водомёт",
+  "item.miniconsole.game_mystery.players": "1–8 игроков"
 }

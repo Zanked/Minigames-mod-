@@ -35,6 +35,8 @@ public abstract class SoftGame {
     protected MSoft ui;
     private long lastMs;
     private boolean prevMouse;
+    private boolean grabbed;
+    private final float[] md = new float[2];
 
     private DynamicTexture tex;
     private ResourceLocation texId;
@@ -95,6 +97,10 @@ public abstract class SoftGame {
     }
 
     void closed() {
+        if (grabbed) {
+            grabbed = false;
+            com.example.miniconsole.diner.BunnyMouse.release();
+        }
         if (ui != null) {
             ui.closed();
         }
@@ -122,6 +128,23 @@ public abstract class SoftGame {
                     down(win, 340) || down(win, 344));
         } else {
             ui.keys(false, false, false, false, false);
+        }
+        // игра от первого лица: курсор спрятан, мышь крутит взгляд, ЛКМ — действие
+        if (ui.mouseLook()) {
+            if (!com.example.miniconsole.diner.BunnyMouse.captured()) {
+                com.example.miniconsole.diner.BunnyMouse.capture(w / 2.0, h / 2.0);
+            }
+            com.example.miniconsole.diner.BunnyMouse.delta(md);
+            ui.look(md[0], md[1]);
+            ui.space(down(win, 32));
+            if (mouse && !prevMouse) {
+                ui.mouseGrab();
+            }
+            grabbed = true;
+        } else if (grabbed) {
+            grabbed = false;
+            ui.space(false);
+            com.example.miniconsole.diner.BunnyMouse.release();
         }
         prevMouse = mouse;
         float gs = (float) Minecraft.getInstance().getWindow().getGuiScale();

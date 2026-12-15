@@ -536,5 +536,147 @@
         "name": "miniconsole:boom/hurry"
       }
     ]
+  },
+  "mystery.click": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/click"
+      }
+    ]
+  },
+  "mystery.fanfare": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/fanfare"
+      }
+    ]
+  },
+  "mystery.fail": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/fail"
+      }
+    ]
+  },
+  "mystery.coin": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/coin"
+      }
+    ]
+  },
+  "mystery.item": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/item"
+      }
+    ]
+  },
+  "mystery.round": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/round"
+      }
+    ]
+  },
+  "mystery.music_menu": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/music_menu",
+        "stream": true
+      }
+    ]
+  },
+  "mystery.music_play": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/music_play",
+        "stream": true
+      }
+    ]
+  },
+  "mystery.swing": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/swing"
+      }
+    ]
+  },
+  "mystery.knock": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/knock"
+      }
+    ]
+  },
+  "mystery.squirt": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/squirt"
+      }
+    ]
+  },
+  "mystery.splash": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/splash"
+      }
+    ]
+  },
+  "mystery.throw": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/throw"
+      }
+    ]
+  },
+  "mystery.secret": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/secret"
+      }
+    ]
+  },
+  "mystery.thunder": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/thunder"
+      }
+    ]
+  },
+  "mystery.slip": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/slip"
+      }
+    ]
+  },
+  "mystery.gun": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/gun"
+      }
+    ]
+  },
+  "mystery.hunt": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/hunt"
+      }
+    ]
+  },
+  "mystery.pop": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/pop"
+      }
+    ]
+  },
+  "mystery.poof": {
+    "sounds": [
+      {
+        "name": "miniconsole:mystery/poof"
+      }
+    ]
   }
 }

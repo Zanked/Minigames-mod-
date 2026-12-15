@@ -44,8 +44,8 @@ public class TvBlock extends HorizontalDirectionalBlock {
             Block.box(1.75, 0, 9, 9.5, 2, 15.5),         // приставка
             Block.box(10, 0, 10.5, 15.25, 0.8, 15.5)));  // джойстик
 
-    /** Вставленный диск: 0 — пусто, 1 — BUNNY'S DINER, 2 — «Лапки прочь!», 3 — «Хлопушки». */
-    public static final IntegerProperty GAME = IntegerProperty.create("game", 0, 3);
+    /** Вставленный диск: 0 — пусто, 1 — BUNNY'S DINER, 2 — «Лапки прочь!», 3 — «Хлопушки», 4 — «Тайна особняка». */
+    public static final IntegerProperty GAME = IntegerProperty.create("game", 0, 4);
 
     private final DeviceColor color;
 
@@ -156,6 +156,7 @@ public class TvBlock extends HorizontalDirectionalBlock {
             net.minecraft.client.Minecraft.getInstance().setScreen(switch (game) {
                 case 2 -> com.example.miniconsole.movers.client.SoftScreen.runner();
                 case 3 -> com.example.miniconsole.movers.client.SoftScreen.boom();
+                case 4 -> com.example.miniconsole.movers.client.SoftScreen.mystery();
                 default -> new com.example.miniconsole.diner.DinerScreen();
             });
         }

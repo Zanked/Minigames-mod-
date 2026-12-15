@@ -6,6 +6,8 @@ import com.example.miniconsole.movers.BoomProgress;
 import com.example.miniconsole.movers.BoomUi;
 import com.example.miniconsole.movers.MAudio;
 import com.example.miniconsole.movers.MSoft;
+import com.example.miniconsole.movers.MysteryProgress;
+import com.example.miniconsole.movers.MysteryUi;
 import com.example.miniconsole.movers.MoverSounds;
 import com.example.miniconsole.movers.RunProgress;
 import com.example.miniconsole.movers.RunUi;
@@ -23,6 +25,7 @@ final class Games {
 
     private static RunProgress RP;
     private static BoomProgress BP;
+    private static MysteryProgress MP;
 
     private static Path dir() {
         return Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve("miniconsole");
@@ -38,6 +41,13 @@ final class Games {
             RP = RunProgress.load(dir(), key());
         }
         return RP;
+    }
+
+    static MysteryProgress mystery() {
+        if (MP == null) {
+            MP = MysteryProgress.load(dir(), key());
+        }
+        return MP;
     }
 
     static BoomProgress boom() {
@@ -130,6 +140,49 @@ final class Games {
         @Override
         protected String slotName() {
             return "boom";
+        }
+    }
+
+    static final class Mystery extends SoftGame {
+        @Override
+        protected MSoft make(MAudio audio, String playerName) {
+            return new MysteryUi(mystery(), audio, PartyLink.client(PartyMsg.G_MYSTERY), playerName);
+        }
+
+        @Override
+        protected Map<String, ? extends Supplier<SoundEvent>> sounds() {
+            return MoverSounds.MYSTERY;
+        }
+
+        @Override
+        protected boolean soundOn() {
+            return mystery().sound;
+        }
+
+        @Override
+        protected boolean musicOn() {
+            return mystery().music;
+        }
+
+        @Override
+        protected void onOpen() {
+            mystery().installed = true;
+            mystery().save();
+        }
+
+        @Override
+        protected void save() {
+            mystery().save();
+        }
+
+        @Override
+        protected void addPlayMs(long ms) {
+            mystery().playMs += ms;
+        }
+
+        @Override
+        protected String slotName() {
+            return "mystery";
         }
     }
 }

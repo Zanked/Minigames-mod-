@@ -40,7 +40,7 @@ public final class ModBlocks {
     }
 
     /** Коробки с дисками; индекс = номер игры - 1. */
-    public static final String[] GAME_KEYS = {"game_diner", "game_runner", "game_boom"};
+    public static final String[] GAME_KEYS = {"game_diner", "game_runner", "game_boom", "game_mystery"};
     public static final java.util.List<DeferredItem<GameDiscItem>> GAMES = new java.util.ArrayList<>();
 
     static {
@@ -52,7 +52,7 @@ public final class ModBlocks {
         }
     }
 
-    /** Коробка для игры с номером game (1..3). */
+    /** Коробка для игры с номером game (1..4). */
     public static GameDiscItem disc(int game) {
         return GAMES.get(game - 1).get();
     }

@@ -21,12 +21,12 @@ public final class BunnyMouse {
     private BunnyMouse() {
     }
 
-    static boolean captured() {
+    public static boolean captured() {
         return captured;
     }
 
     /** Спрятать курсор и держать его в точке (guiX, guiY) — центр окна игры в координатах интерфейса. */
-    static void capture(double guiX, double guiY) {
+    public static void capture(double guiX, double guiY) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || !mc.isWindowActive()) {
             return;
@@ -42,7 +42,7 @@ public final class BunnyMouse {
     }
 
     /** Сдвиг мыши с прошлого кадра в пикселях окна {dx, dy}; курсор снова в центре. */
-    static void delta(float[] out) {
+    public static void delta(float[] out) {
         out[0] = 0.0F;
         out[1] = 0.0F;
         lastFrame = Util.getMillis();
@@ -68,7 +68,7 @@ public final class BunnyMouse {
     }
 
     /** Вернуть обычный курсор (в центр окна игры). */
-    static void release() {
+    public static void release() {
         if (!captured) {
             return;
         }

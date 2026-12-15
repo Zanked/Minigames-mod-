@@ -105,7 +105,7 @@ final class PartyLobby {
                 int yy = y + (i / 2) * 15;
                 boolean in = net.present(i);
                 c.fill(x, yy, colW, 13, in ? (i == net.slot ? 0xFFBDEBCD : 0xFFEDE0D2) : 0xFFF8EFE4);
-                c.fill(x + 3, yy + 3, 7, 7, in ? RunColors.PLAYER[i] : 0xFFD6C8C8);
+                c.fill(x + 3, yy + 3, 7, 7, in ? MysteryUi.COLORS[i % MysteryUi.COLORS.length] : 0xFFD6C8C8);
                 c.text(c.ell(in ? net.name(i) : Tr.t("свободно"), colW - 18), x + 14, yy + 3, in ? KWid.INK : KWid.MUTED);
             }
             y += ((max + 1) / 2) * 15 + 4;

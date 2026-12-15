@@ -14,7 +14,8 @@ public record PartyMsg(int op, int game, int arg, byte[] data) {
     public static final int G_BOOM = 1;
     public static final int G_COURIER = 2;
     public static final int G_DINER = 3;
-    public static final int GAMES = 4;
+    public static final int G_MYSTERY = 4;
+    public static final int GAMES = 5;
 
     public static final int C_LIST = 0;       // список комнат игры (заодно «я жив»)
     public static final int C_CREATE = 1;     // data — настройки
@@ -38,7 +39,9 @@ public record PartyMsg(int op, int game, int arg, byte[] data) {
     public static final int B_RUN_SCORE = 0;
     public static final int B_BOOM_WAVE = 1;
     public static final int B_BOOM_WINS = 2;
-    public static final int BOARDS = 3;
+    public static final int B_MYS_KILLER = 3;
+    public static final int B_MYS_SOAKS = 4;
+    public static final int BOARDS = 5;
 
     public static final int ALL = -1;
     public static final int MAX_DATA = 6000;
@@ -54,6 +57,6 @@ public record PartyMsg(int op, int game, int arg, byte[] data) {
     public static final byte[] EMPTY = new byte[0];
 
     public static int maxPlayers(int game) {
-        return game == G_DINER ? 3 : 4;
+        return game == G_DINER ? 3 : game == G_MYSTERY ? 8 : 4;
     }
 }

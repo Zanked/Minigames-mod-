@@ -15,5 +15,8 @@
   "item.miniconsole.game_boom.players": "1–4 players",
   "item.miniconsole.game.hint": "Right-click a TV to insert the disc",
   "message.miniconsole.no_disc": "Insert a game disc: right-click the TV with a game box",
-  "message.miniconsole.inserted": "Disc inserted: %s · Right-click to play, Shift + right-click to eject"
+  "message.miniconsole.inserted": "Disc inserted: %s · Right-click to play, Shift + right-click to eject",
+  "item.miniconsole.game_mystery": "Game: Mansion Mystery",
+  "item.miniconsole.game_mystery.genre": "First-person whodunit · cats, pillows and a water gun",
+  "item.miniconsole.game_mystery.players": "1–8 players"
 }

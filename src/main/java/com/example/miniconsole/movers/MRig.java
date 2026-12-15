@@ -18,6 +18,9 @@ final class MRig {
     private static final float[] T = new float[24];
     private static final float[][] PIV = {{0, 0, 0}, {0, 0.58F, 0}, {-0.26F, 0.54F, 0}, {0.26F, 0.54F, 0}, {-0.11F, 0.24F, 0}, {0.11F, 0.24F, 0}};
 
+    /** Яркость зверька (свет вокруг): 1 — как днём. */
+    static float tint = 1.0F;
+
     private MRig() {
     }
 
@@ -84,7 +87,7 @@ final class MRig {
             MMesh.mul(M, P, MM);
             float py = PIV[i][1] + (i >= 4 ? 0.0F : bob);
             MMesh.apply(M, PIV[i][0] * scale, py * scale, PIV[i][2] * scale, O);
-            parts[i].draw(r, MM, x + O[0], y + hop + O[1], z + O[2], scale, scale, scale, 1.0F, MRaster.CULL);
+            parts[i].draw(r, MM, x + O[0], y + hop + O[1], z + O[2], scale, scale, scale, tint, MRaster.CULL);
         }
     }
 

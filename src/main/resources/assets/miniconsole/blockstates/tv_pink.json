@@ -1,64 +1,79 @@
 {
- "variants": {
-  "facing=south,game=0": {
-   "model": "miniconsole:block/tv_pink"
-  },
-  "facing=south,game=1": {
-   "model": "miniconsole:block/tv_pink_diner"
-  },
-  "facing=south,game=2": {
-   "model": "miniconsole:block/tv_pink_runner"
-  },
-  "facing=south,game=3": {
-   "model": "miniconsole:block/tv_pink_boom"
-  },
-  "facing=west,game=0": {
-   "model": "miniconsole:block/tv_pink",
-   "y": 90
-  },
-  "facing=west,game=1": {
-   "model": "miniconsole:block/tv_pink_diner",
-   "y": 90
-  },
-  "facing=west,game=2": {
-   "model": "miniconsole:block/tv_pink_runner",
-   "y": 90
-  },
-  "facing=west,game=3": {
-   "model": "miniconsole:block/tv_pink_boom",
-   "y": 90
-  },
-  "facing=north,game=0": {
-   "model": "miniconsole:block/tv_pink",
-   "y": 180
-  },
-  "facing=north,game=1": {
-   "model": "miniconsole:block/tv_pink_diner",
-   "y": 180
-  },
-  "facing=north,game=2": {
-   "model": "miniconsole:block/tv_pink_runner",
-   "y": 180
-  },
-  "facing=north,game=3": {
-   "model": "miniconsole:block/tv_pink_boom",
-   "y": 180
-  },
-  "facing=east,game=0": {
-   "model": "miniconsole:block/tv_pink",
-   "y": 270
-  },
-  "facing=east,game=1": {
-   "model": "miniconsole:block/tv_pink_diner",
-   "y": 270
-  },
-  "facing=east,game=2": {
-   "model": "miniconsole:block/tv_pink_runner",
-   "y": 270
-  },
-  "facing=east,game=3": {
-   "model": "miniconsole:block/tv_pink_boom",
-   "y": 270
+  "variants": {
+    "facing=south,game=0": {
+      "model": "miniconsole:block/tv_pink"
+    },
+    "facing=south,game=1": {
+      "model": "miniconsole:block/tv_pink_diner"
+    },
+    "facing=south,game=2": {
+      "model": "miniconsole:block/tv_pink_runner"
+    },
+    "facing=south,game=3": {
+      "model": "miniconsole:block/tv_pink_boom"
+    },
+    "facing=south,game=4": {
+      "model": "miniconsole:block/tv_pink_mystery"
+    },
+    "facing=west,game=0": {
+      "model": "miniconsole:block/tv_pink",
+      "y": 90
+    },
+    "facing=west,game=1": {
+      "model": "miniconsole:block/tv_pink_diner",
+      "y": 90
+    },
+    "facing=west,game=2": {
+      "model": "miniconsole:block/tv_pink_runner",
+      "y": 90
+    },
+    "facing=west,game=3": {
+      "model": "miniconsole:block/tv_pink_boom",
+      "y": 90
+    },
+    "facing=west,game=4": {
+      "model": "miniconsole:block/tv_pink_mystery",
+      "y": 90
+    },
+    "facing=north,game=0": {
+      "model": "miniconsole:block/tv_pink",
+      "y": 180
+    },
+    "facing=north,game=1": {
+      "model": "miniconsole:block/tv_pink_diner",
+      "y": 180
+    },
+    "facing=north,game=2": {
+      "model": "miniconsole:block/tv_pink_runner",
+      "y": 180
+    },
+    "facing=north,game=3": {
+      "model": "miniconsole:block/tv_pink_boom",
+      "y": 180
+    },
+    "facing=north,game=4": {
+      "model": "miniconsole:block/tv_pink_mystery",
+      "y": 180
+    },
+    "facing=east,game=0": {
+      "model": "miniconsole:block/tv_pink",
+      "y": 270
+    },
+    "facing=east,game=1": {
+      "model": "miniconsole:block/tv_pink_diner",
+      "y": 270
+    },
+    "facing=east,game=2": {
+      "model": "miniconsole:block/tv_pink_runner",
+      "y": 270
+    },
+    "facing=east,game=3": {
+      "model": "miniconsole:block/tv_pink_boom",
+      "y": 270
+    },
+    "facing=east,game=4": {
+      "model": "miniconsole:block/tv_pink_mystery",
+      "y": 270
+    }
   }
- }
 }

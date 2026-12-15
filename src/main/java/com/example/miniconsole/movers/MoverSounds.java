@@ -12,7 +12,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Звуки «Лапки прочь!» (assets/miniconsole/sounds/runner) и «Хлопушек» (sounds/boom). */
+/** Звуки «Лапки прочь!» (sounds/runner), «Хлопушек» (sounds/boom) и «Тайны особняка» (sounds/mystery). */
 public final class MoverSounds {
     private MoverSounds() {
     }
@@ -24,7 +24,11 @@ public final class MoverSounds {
     public static final String[] BOOM_IDS = {"click", "fanfare", "fail", "fall", "coin", "item", "boom", "out", "kick", "round",
             "music_menu", "music_play", "place", "shield", "star", "portal", "hurry"};
 
+    public static final String[] MYSTERY_IDS = {"click", "fanfare", "fail", "coin", "item", "round", "music_menu", "music_play", "swing", "knock",
+            "squirt", "splash", "throw", "secret", "thunder", "slip", "gun", "hunt", "pop", "poof"};
+
     public static final Map<String, DeferredHolder<SoundEvent, SoundEvent>> RUNNER = make("runner", RUNNER_IDS);
+    public static final Map<String, DeferredHolder<SoundEvent, SoundEvent>> MYSTERY = make("mystery", MYSTERY_IDS);
     public static final Map<String, DeferredHolder<SoundEvent, SoundEvent>> BOOM = make("boom", BOOM_IDS);
 
     private static Map<String, DeferredHolder<SoundEvent, SoundEvent>> make(String prefix, String[] ids) {

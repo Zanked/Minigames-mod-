@@ -23,6 +23,10 @@ public class SoftScreen extends Screen {
         return new SoftScreen("Хлопушки", new Games.Boom());
     }
 
+    public static SoftScreen mystery() {
+        return new SoftScreen("Тайна особняка", new Games.Mystery());
+    }
+
     @Override
     protected void init() {
         if (!opened) {

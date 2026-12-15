@@ -26,6 +26,15 @@ public interface MSoft {
 
     void look(float dx, float dy);
 
+    /** Мышь крутит камеру (курсор спрятан, как в игре от первого лица). */
+    default boolean mouseLook() {
+        return false;
+    }
+
+    /** Пробел зажат (полёт духа вверх и т. п.). */
+    default void space(boolean down) {
+    }
+
     void mouseGrab();
 
     void scrolled(double dy);
