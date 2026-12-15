@@ -1,0 +1,298 @@
+{
+  "bunny.amb_diner": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/amb_diner",
+        "stream": true
+      }
+    ]
+  },
+  "bunny.amb_dark": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/amb_dark",
+        "stream": true
+      }
+    ]
+  },
+  "bunny.sizzle": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/sizzle"
+      }
+    ]
+  },
+  "bunny.heartbeat": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/heartbeat"
+      }
+    ]
+  },
+  "bunny.step1": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/step1"
+      }
+    ]
+  },
+  "bunny.step2": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/step2"
+      }
+    ]
+  },
+  "bunny.heavy_step": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/heavy_step"
+      }
+    ]
+  },
+  "bunny.fridge": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/fridge"
+      }
+    ]
+  },
+  "bunny.pickup": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/pickup"
+      }
+    ]
+  },
+  "bunny.sizzle_start": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/sizzle_start"
+      }
+    ]
+  },
+  "bunny.ding": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/ding"
+      }
+    ]
+  },
+  "bunny.burnt": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/burnt"
+      }
+    ]
+  },
+  "bunny.assemble": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/assemble"
+      }
+    ]
+  },
+  "bunny.pour": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/pour"
+      }
+    ]
+  },
+  "bunny.coffee": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/coffee"
+      }
+    ]
+  },
+  "bunny.register": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/register"
+      }
+    ]
+  },
+  "bunny.serve": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/serve"
+      }
+    ]
+  },
+  "bunny.cash": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/cash"
+      }
+    ]
+  },
+  "bunny.deny": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/deny"
+      }
+    ]
+  },
+  "bunny.trash": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/trash"
+      }
+    ]
+  },
+  "bunny.scrub": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/scrub"
+      }
+    ]
+  },
+  "bunny.clean_done": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/clean_done"
+      }
+    ]
+  },
+  "bunny.bell": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/bell"
+      }
+    ]
+  },
+  "bunny.angry": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/angry"
+      }
+    ]
+  },
+  "bunny.page": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/page"
+      }
+    ]
+  },
+  "bunny.flicker": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/flicker"
+      }
+    ]
+  },
+  "bunny.power_off": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/power_off"
+      }
+    ]
+  },
+  "bunny.power_on": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/power_on"
+      }
+    ]
+  },
+  "bunny.knock": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/knock"
+      }
+    ]
+  },
+  "bunny.scratch": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/scratch"
+      }
+    ]
+  },
+  "bunny.glass_knock": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/glass_knock"
+      }
+    ]
+  },
+  "bunny.slide": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/slide"
+      }
+    ]
+  },
+  "bunny.whisper": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/whisper"
+      }
+    ]
+  },
+  "bunny.breath": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/breath"
+      }
+    ]
+  },
+  "bunny.vanish": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/vanish"
+      }
+    ]
+  },
+  "bunny.sting": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/sting"
+      }
+    ]
+  },
+  "bunny.scream": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/scream"
+      }
+    ]
+  },
+  "bunny.music_box": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/music_box"
+      }
+    ]
+  },
+  "bunny.dawn": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/dawn"
+      }
+    ]
+  },
+  "bunny.fail": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/fail"
+      }
+    ]
+  },
+  "bunny.ui_click": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/ui_click"
+      }
+    ]
+  },
+  "bunny.night_start": {
+    "sounds": [
+      {
+        "name": "miniconsole:bunny/night_start"
+      }
+    ]
+  }
+}

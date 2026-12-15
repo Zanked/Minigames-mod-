@@ -4,7 +4,11 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
@@ -16,7 +20,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.Map;
 
-/** Телевизор с приставкой и джойстиком — один блок, ставится лицом к игроку. */
+/** Телевизор с приставкой и джойстиком — один блок, ставится лицом к игроку. ПКМ — играть в BUNNY'S DINER. */
 public class TvBlock extends HorizontalDirectionalBlock {
     public static final MapCodec<TvBlock> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             DeviceColor.CODEC.fieldOf("color").forGetter(TvBlock::color),
@@ -54,5 +58,20 @@ public class TvBlock extends HorizontalDirectionalBlock {
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext ctx) {
         return SHAPES.get(state.getValue(FACING));
+    }
+
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+        if (level.isClientSide) {
+            ClientOpen.open();
+        }
+        return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    /** Отдельный класс: на сервере клиентские классы не загружаются. */
+    private static final class ClientOpen {
+        static void open() {
+            net.minecraft.client.Minecraft.getInstance().setScreen(new com.example.miniconsole.diner.DinerScreen());
+        }
     }
 }
