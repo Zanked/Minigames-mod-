@@ -125,45 +125,4 @@ save('pop', sweep(300, 900, 0.07, 0.5) * expdec(int(0.07 * SR), 45), 0.5, 0.05)
 # пуф: облачко
 save('poof', mix((0, lp(noise(0.45), 1200) * adsr(int(0.45 * SR), 0.02, 0.1, 0.5, 0.3)), (0.05, bp(noise(0.4), 4000, 9000) * expdec(int(0.4 * SR), 8) * 0.2)), 0.6, 0.2)
 
-# ---- музыка (петли)
-def music(name, bpm, bars, prog, mel_density, rain, seed, bass_style):
-    r = np.random.default_rng(seed)
-    beat = 60 / bpm; total = bars * 4 * beat; n = int(total * SR)
-    out = np.zeros(n + SR * 3)
-    for b in range(bars):
-        root, quality = prog[b % len(prog)]
-        chord = [root, root + (3 if quality == 'm' else 4), root + 7]
-        t0 = b * 4 * beat
-        # мягкий пэд
-        for c in chord:
-            x = sum(np.sin(2 * np.pi * nt(c) * k * T(4 * beat)) / k ** 2 for k in (1, 2, 3))
-            x *= np.sin(np.pi * np.linspace(0, 1, len(x))) ** 0.8
-            s = int(t0 * SR); out[s:s + len(x)] += lp(x, 1200) * 0.05
-        # бас
-        for q in range(4 if bass_style == 'walk' else 2):
-            note = chord[0] - 12 + ([0, 7, 12, 7][q] if bass_style == 'walk' else 0)
-            x = pluck(nt(note), beat * (1 if bass_style == 'walk' else 2), 4, 0.35)
-            s = int((t0 + q * beat * (1 if bass_style == 'walk' else 2)) * SR); out[s:s + len(x)] += x * 0.22
-        # мелодия: шкатулка
-        for st in range(8):
-            if r.random() < mel_density:
-                note = chord[r.integers(0, 3)] + 24 + (12 if r.random() < 0.2 else 0)
-                x = bell(nt(note), 1.2, 4.0) * 0.12
-                s = int((t0 + st * beat / 2) * SR); out[s:s + len(x)] += x
-    # хвост петли — в начало (бесшовно)
-    tail = out[n:].copy(); out = out[:n]; out[:len(tail)] += tail
-    if rain > 0:
-        rn = bp(rng.standard_normal(n), 800, 7000) * rain
-        drops = np.zeros(n)
-        for _ in range(int(total * 14)):
-            p = rng.integers(0, n - 2000); drops[p:p + 400] += np.sin(2 * np.pi * rng.uniform(2000, 5000) * T(400 / SR)) * np.exp(-np.arange(400) / 60) * 0.05
-        out += rn + drops
-    x = room(out, 0.25)[:n]
-    x = x / np.max(np.abs(x)) * 0.6
-    pcm = (x * 32767).astype(np.int16)
-    w = f'/tmp/snd2/{name}.wav'
-    with wave.open(w, 'wb') as f:
-        f.setnchannels(1); f.setsampwidth(2); f.setframerate(SR); f.writeframes(pcm.tobytes())
-    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', w, '-c:a', 'libvorbis', '-q:a', '4', f'/tmp/snd2/out/{name}.ogg'], check=True)
-music('music_menu', 76, 8, [(57, 'm'), (53, 'M'), (50, 'm'), (52, 'M')], 0.5, 0.012, 3, 'slow')
-music('music_play', 96, 8, [(57, 'm'), (57, 'm'), (53, 'M'), (52, 'M')], 0.35, 0.02, 5, 'walk')
+# музыка — в tools/gen_music.py
