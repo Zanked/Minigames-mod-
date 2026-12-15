@@ -3,5 +3,17 @@
   "block.miniconsole.tv_yellow": "Телевизор с приставкой (жёлтый)",
   "block.miniconsole.tv_mint": "Телевизор с приставкой (мятный)",
   "block.miniconsole.tv_pink": "Телевизор с приставкой (розовый)",
-  "block.miniconsole.tv_blue": "Телевизор с приставкой (голубой)"
+  "block.miniconsole.tv_blue": "Телевизор с приставкой (голубой)",
+  "item.miniconsole.game_diner": "Диск: BUNNY'S DINER",
+  "item.miniconsole.game_runner": "Диск: Лапки прочь!",
+  "item.miniconsole.game_boom": "Диск: Хлопушки",
+  "item.miniconsole.game_diner.genre": "Хоррор · ночные смены в забегаловке",
+  "item.miniconsole.game_runner.genre": "Раннер · побег от робота-пылесоса",
+  "item.miniconsole.game_boom.genre": "Бомберы · котики и хлопушки",
+  "item.miniconsole.game_diner.players": "1–3 игрока",
+  "item.miniconsole.game_runner.players": "1–4 игрока",
+  "item.miniconsole.game_boom.players": "1–4 игрока",
+  "item.miniconsole.game.hint": "ПКМ по телевизору — вставить диск",
+  "message.miniconsole.no_disc": "Вставь диск с игрой: ПКМ по телевизору коробкой с игрой",
+  "message.miniconsole.inserted": "Диск вставлен: %s · ПКМ — играть, Shift + ПКМ — достать"
 }

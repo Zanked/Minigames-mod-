@@ -1,10 +1,13 @@
 package com.example.miniconsole.block;
 
 import com.example.miniconsole.MiniConsole;
+import com.example.miniconsole.item.GameDiscItem;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Rarity;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.neoforged.bus.api.IEventBus;
@@ -36,12 +39,31 @@ public final class ModBlocks {
         }
     }
 
+    /** Коробки с дисками; индекс = номер игры - 1. */
+    public static final String[] GAME_KEYS = {"game_diner", "game_runner", "game_boom"};
+    public static final java.util.List<DeferredItem<GameDiscItem>> GAMES = new java.util.ArrayList<>();
+
+    static {
+        for (int i = 0; i < GAME_KEYS.length; i++) {
+            int game = i + 1;
+            String key = GAME_KEYS[i];
+            GAMES.add(ITEMS.registerItem(key, p -> new GameDiscItem(game, key, p),
+                    new Item.Properties().stacksTo(16).rarity(Rarity.UNCOMMON)));
+        }
+    }
+
+    /** Коробка для игры с номером game (1..3). */
+    public static GameDiscItem disc(int game) {
+        return GAMES.get(game - 1).get();
+    }
+
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main",
             () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.miniconsole"))
                     .icon(() -> TV_ITEMS.get(DeviceColor.YELLOW).get().getDefaultInstance())
                     .displayItems((params, out) -> {
                         for (DeviceColor c : DeviceColor.values()) out.accept(TV_ITEMS.get(c).get());
+                        for (DeferredItem<GameDiscItem> g : GAMES) out.accept(g.get());
                     })
                     .build());
 

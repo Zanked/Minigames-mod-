@@ -1,0 +1,8 @@
+{
+ "parent": "miniconsole:block/tv_with_console_on",
+ "textures": {
+  "tv": "miniconsole:block/tv_yellow_runner",
+  "console": "miniconsole:block/game_console_yellow",
+  "particle": "miniconsole:block/tv_yellow"
+ }
+}

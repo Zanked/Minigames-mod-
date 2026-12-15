@@ -68,11 +68,9 @@ public class SoftScreen extends Screen {
         return true;
     }
 
-    /** «Выход» из игры — обратно к выбору игр на телевизоре. */
+    /** «Выход» из игры — обратно в Minecraft. */
     private void back() {
-        if (minecraft != null) {
-            minecraft.setScreen(new GameMenuScreen());
-        }
+        onClose();
     }
 
     @Override

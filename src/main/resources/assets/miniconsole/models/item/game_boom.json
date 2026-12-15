@@ -1,0 +1,7 @@
+{
+ "parent": "miniconsole:item/game_box",
+ "textures": {
+  "box": "miniconsole:item/game_boom",
+  "particle": "miniconsole:item/game_boom"
+ }
+}
