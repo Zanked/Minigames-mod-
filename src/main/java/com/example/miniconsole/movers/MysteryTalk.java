@@ -949,8 +949,32 @@ final class MysteryTalk {
         }
     }
 
+    /** Есть ли в тексте имя как отдельное слово (с любым окончанием: «Пончик», «Пончика»). */
+    private static boolean mentions(String text, String name) {
+        if (name == null || name.length() < 2) {
+            return false;
+        }
+        String t = text.toLowerCase();
+        String n = name.toLowerCase();
+        int i = t.indexOf(n);
+        while (i >= 0) {
+            boolean startOk = i == 0 || !Character.isLetterOrDigit(t.charAt(i - 1));
+            if (startOk) {
+                return true;
+            }
+            i = t.indexOf(n, i + 1);
+        }
+        return false;
+    }
+
     private void queue(int bot, String text, float extra, boolean ghostOnly) {
         if (text == null || text.isEmpty() || bot(bot) == null) {
+            return;
+        }
+        // котик не говорит о себе в третьем лице («рядом был Пончик» от самого Пончика),
+        // а переодетый злодей — о том, чью шкуру надел (в чате он подписан чужим именем)
+        MysteryGame.Player sp = g.players[bot];
+        if (mentions(text, sp.name) || sp.disguise >= 0 && sp.disguise < MysteryGame.MAX && mentions(text, g.players[sp.disguise].name)) {
             return;
         }
         for (Pending p : pending) {

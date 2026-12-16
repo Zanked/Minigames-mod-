@@ -260,7 +260,7 @@ final class MysteryArt {
             if (d >= lg.rad) {
                 continue;
             }
-            if (lg.room != curRoom && (curRoom >= 0 && lg.room >= 0 || !map.line(curLvl, lg.x, lg.z, x - nx * 0.05F, z - nz * 0.05F, true))) {
+            if (!map.sameSpace(lg.room, curRoom) && (curRoom >= 0 && lg.room >= 0 || !map.line(curLvl, lg.x, lg.z, x - nx * 0.05F, z - nz * 0.05F, true))) {
                 continue;
             }
             float att = 1.0F - d / lg.rad;
@@ -319,6 +319,14 @@ final class MysteryArt {
             walls(l, x, z, k == MysteryMap.WINDOW);
             return;
         }
+        if (map.door[c] && !out && (p[4] & 0xFFFFFF) == 0) {
+            // порог двери на улицу: пол и потолок как в комнате, а не трава двора
+            int ns = neighbourStyle(l, x, z);
+            if ((PAL[ns][4] & 0xFFFFFF) != 0) {
+                st = ns;
+                p = PAL[ns];
+            }
+        }
         if (k == MysteryMap.VOID) {
             if (map.stairId[c] >= 0) {
                 railings(l, x, z);
@@ -360,6 +368,9 @@ final class MysteryArt {
                     && map.stairId[MysteryMap.idx(l + 1, x, z)] >= 0;
             if (!hole) {
                 int cc = p[4];
+                if ((cc & 0xFFFFFF) == 0) {
+                    cc = roofColorNear(l, x, z);   // проём на улицу: потолок как у комнаты, а не чёрный
+                }
                 if ((st == MysteryMap.S_LIBRARY || st == MysteryMap.S_ATTIC || st == MysteryMap.S_CELLAR) && x % 3 == 0) {
                     // балки
                     begin(l, x + 0.5F, z + 0.5F, curRoom, false);
@@ -378,15 +389,43 @@ final class MysteryArt {
         }
     }
 
+    /** Цвет потолка ближайшего помещения (для проёмов, у которых свой стиль уличный). */
+    private int roofColorNear(int l, int x, int z) {
+        for (int r = 1; r <= 2; r++) {
+            for (int dz = -r; dz <= r; dz++) {
+                for (int dx = -r; dx <= r; dx++) {
+                    if (!MysteryMap.inside(x + dx, z + dz)) {
+                        continue;
+                    }
+                    int n = MysteryMap.idx(l, x + dx, z + dz);
+                    byte k = map.kind[n];
+                    int cc = PAL[Math.max(0, Math.min(PAL.length - 1, map.style[n]))][4];
+                    if (k != MysteryMap.WALL && k != MysteryMap.VOID && !map.outdoor[n] && (cc & 0xFFFFFF) != 0) {
+                        return cc;
+                    }
+                }
+            }
+        }
+        return 0x3A343A;
+    }
+
     private int neighbourStyle(int l, int x, int z) {
         for (int d = 0; d < 4; d++) {
             int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0);
             int nz = z + (d == 2 ? 1 : d == 3 ? -1 : 0);
-            if (MysteryMap.inside(nx, nz) && map.kind[MysteryMap.idx(l, nx, nz)] != MysteryMap.VOID && map.kind[MysteryMap.idx(l, nx, nz)] != MysteryMap.WALL) {
-                return Math.max(0, Math.min(PAL.length - 1, map.style[MysteryMap.idx(l, nx, nz)]));
+            if (!MysteryMap.inside(nx, nz)) {
+                continue;
+            }
+            int n = MysteryMap.idx(l, nx, nz);
+            byte k = map.kind[n];
+            // стиль соседнего пола в том же помещении (не окна и не улицы за стеной — у них нет потолка)
+            if (k != MysteryMap.VOID && k != MysteryMap.WALL && k != MysteryMap.WINDOW && !map.outdoor[n]) {
+                return Math.max(0, Math.min(PAL.length - 1, map.style[n]));
             }
         }
-        return 0;
+        int c = MysteryMap.idx(l, x, z);
+        return map.room[c] >= 0 && map.room[c] < map.rooms.size() ? Math.max(0, Math.min(PAL.length - 1, map.rooms.get(map.room[c]).style))
+                : Math.max(0, Math.min(PAL.length - 1, map.style[c]));
     }
 
     private int neighbourRoom(int l, int x, int z) {
@@ -750,9 +789,22 @@ final class MysteryArt {
         if (d <= 1) {
             float px = fx + nx * out;
             quad(px, b0 + y0, z, px, b0 + y0, z + 1, px, b0 + y1, z + 1, px, b0 + y1, z, nx, 0, 0, col, false);
+            if (out > 0) {
+                // торцы выступа (карниз, плинтус): иначе сквозь щель в 3 см видно пустоту за стеной
+                float lo = Math.min(fx, px);
+                float hi = Math.max(fx, px);
+                quad(lo, b0 + y1, z, hi, b0 + y1, z, hi, b0 + y1, z + 1, lo, b0 + y1, z + 1, 0, 1, 0, shade(col, 1.08F), false);
+                quad(lo, b0 + y0, z, hi, b0 + y0, z, hi, b0 + y0, z + 1, lo, b0 + y0, z + 1, 0, -1, 0, shade(col, 0.8F), false);
+            }
         } else {
             float pz = fz + nz * out;
             quad(x, b0 + y0, pz, x + 1, b0 + y0, pz, x + 1, b0 + y1, pz, x, b0 + y1, pz, 0, 0, nz, col, false);
+            if (out > 0) {
+                float lo = Math.min(fz, pz);
+                float hi = Math.max(fz, pz);
+                quad(x, b0 + y1, lo, x + 1, b0 + y1, lo, x + 1, b0 + y1, hi, x, b0 + y1, hi, 0, 1, 0, shade(col, 1.08F), false);
+                quad(x, b0 + y0, lo, x + 1, b0 + y0, lo, x + 1, b0 + y0, hi, x, b0 + y0, hi, 0, -1, 0, shade(col, 0.8F), false);
+            }
         }
     }
 
@@ -933,9 +985,13 @@ final class MysteryArt {
         float b0 = MysteryMap.base(l);
         boolean alongX = !open(l, x - 1, z) || !open(l, x + 1, z);
         int trim = 0x5A3A28;
+        // у двери маяка наружная стена — сама башня: перемычку чуть утопить, чтобы не спорила с ней (мерцание)
+        boolean towerDoor = map.id != 0 && (map.wallMat[MysteryMap.idx(l, Math.max(0, x - 1), z)] == MysteryMap.M_TOWER
+                || map.wallMat[MysteryMap.idx(l, Math.min(MysteryMap.W - 1, x + 1), z)] == MysteryMap.M_TOWER);
+        float inset = towerDoor ? 0.06F : 0;
         if (alongX) {
             // стена идёт вдоль x: проход по z
-            box(x, b0 + 2.3F, z, x + 1, b0 + MysteryMap.CEIL, z + 1, map.id != 0 ? 0x7A5A3E : p[2]);
+            box(x, b0 + 2.3F, z + inset, x + 1, b0 + MysteryMap.CEIL, z + 1 - inset, map.id != 0 ? 0x7A5A3E : p[2]);
             box(x, b0 + 2.2F, z - 0.03F, x + 1, b0 + 2.32F, z + 1.03F, trim);
             for (int s = 0; s < 2; s++) {
                 if (!open(l, x + (s == 0 ? -1 : 1), z)) {
@@ -978,8 +1034,9 @@ final class MysteryArt {
                 }
                 // фонарь над дверью — один на проём из двух клеток
                 int prevDoor = d <= 1 ? MysteryMap.idx(l, x, Math.max(0, z - 1)) : MysteryMap.idx(l, Math.max(0, x - 1), z);
-                if (map.door[prevDoor]) {
-                    continue;
+                if (map.door[prevDoor] || map.wallMat[side] == MysteryMap.M_TOWER || map.wallMat[MysteryMap.idx(l, x, z)] == MysteryMap.M_TOWER
+                        || map.wallMat[prevDoor] == MysteryMap.M_TOWER) {
+                    continue;   // у круглой башни маяка стена не в плоскости клетки — фонарь утонул бы в ней
                 }
                 float lx = d <= 1 ? fx + nxn * 0.12F : x + 0.5F;
                 float lz = d <= 1 ? z + 0.5F : fz + nzn * 0.12F;
@@ -1076,6 +1133,16 @@ final class MysteryArt {
                 }
             }
         }
+        // верхний конец марша: если за ним на этом этаже пол (под перекрытием), закрыть пространство под лестницей стенкой
+        int nzTop = z + s.dir;
+        if (MysteryMap.inside(x, nzTop) && map.kind[MysteryMap.idx(l, x, nzTop)] != MysteryMap.STAIR) {
+            byte nk = map.kind[MysteryMap.idx(l, x, nzTop)];
+            if (nk != MysteryMap.WALL && nk != MysteryMap.WINDOW) {
+                float ze = s.dir > 0 ? z + 1 : z;
+                float yTop = MysteryMap.base(l + 1);
+                quad(x, b0, ze, x + 1, b0, ze, x + 1, yTop, ze, x, yTop, ze, 0, 0, s.dir, shade(wood, 0.6F), false);
+            }
+        }
     }
 
 
@@ -1094,8 +1161,9 @@ final class MysteryArt {
             }
             byte nk = map.kind[MysteryMap.idx(l, nx, nz)];
             boolean neighbourHole = nk == MysteryMap.VOID && map.stairId[MysteryMap.idx(l, nx, nz)] >= 0;
-            if (neighbourHole || nk == MysteryMap.WALL || nk == MysteryMap.WINDOW) {
-                continue;
+            if (neighbourHole || nk == MysteryMap.WALL || nk == MysteryMap.WINDOW || nk == MysteryMap.VOID || nk == MysteryMap.WATER
+                    || nk == MysteryMap.SOLID && map.id != 0) {
+                continue;   // перила только со стороны пола (не в воздухе над обрывом и не поверх каменной стенки)
             }
             // выход с лестницы наверху — без перил
             if (z == topZ && nz == topZ + s.dir && nx == x) {

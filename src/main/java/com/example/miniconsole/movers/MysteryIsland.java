@@ -24,6 +24,7 @@ final class MysteryIsland {
 
     static void build(MysteryMap m) {
         m.outsideName = "Остров";
+        java.util.Arrays.fill(m.room, (short) -1);   // улица — не комната (иначе всё снаружи считалось «Маяком»)
         m.minX = 1.5F;
         m.maxX = 46.5F;
         m.minZ = 1.5F;
@@ -147,6 +148,7 @@ final class MysteryIsland {
             }
         }
         m.styleRect(L, 8, 10, 17, 16, MysteryMap.S_TAVERN, "Таверна");
+        inside(m, L, 8, 10, 17, 16);
         m.doorAt(L, 12, 17);
         m.doorAt(L, 13, 17);
         m.doorAt(L, 18, 16);
@@ -520,6 +522,7 @@ final class MysteryIsland {
     /** Открытые зоны: деревня, лес, пляж, причал, утёс. Остальное открытое — «Остров». */
     private static void zones(MysteryMap m) {
         int village = m.rooms.size();
+        m.zoneFrom = village;
         addRoom(m, 1, 4, 16, 24, 33, MysteryMap.S_MEADOW, "Деревня");
         int forest = village + 1;
         addRoom(m, 1, 3, 2, 26, 15, MysteryMap.S_MEADOW, "Лес");

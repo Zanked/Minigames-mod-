@@ -172,6 +172,13 @@ final class MysteryMap {
     final byte[] rot = new byte[LV * W * D];
     final byte[] style = new byte[LV * W * D];
     final short[] room = new short[LV * W * D];
+    /** С этого номера комнаты — открытые зоны (деревня, пляж…): свет фонарей между ними не обрывается. */
+    int zoneFrom = Integer.MAX_VALUE;
+
+    /** Одно ли это помещение для света (все уличные зоны — одно). */
+    boolean sameSpace(int a, int b) {
+        return a == b || a >= zoneFrom && b >= zoneFrom;
+    }
     final boolean[] door = new boolean[LV * W * D];
     final boolean[] hide = new boolean[LV * W * D];
     final boolean[] puddle = new boolean[LV * W * D];
@@ -255,6 +262,7 @@ final class MysteryMap {
             build();
             rooms();
         }
+        doorStyles();
         coins();
     }
 
@@ -724,6 +732,39 @@ final class MysteryMap {
         }
     }
 
+    /** Проём двери выглядит как одна из комнат, которые он соединяет (а не трава двора или плитка холла). */
+    private void doorStyles() {
+        int[][] d = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+        for (int c = 0; c < kind.length; c++) {
+            if (!door[c]) {
+                continue;
+            }
+            int l = lvlOf(c);
+            int x = xOf(c);
+            int z = zOf(c);
+            int first = -1;
+            boolean match = false;
+            for (int[] q : d) {
+                int nx = x + q[0];
+                int nz = z + q[1];
+                if (!inside(nx, nz)) {
+                    continue;
+                }
+                int n = idx(l, nx, nz);
+                if (door[n] || outdoor[n] || kind[n] != FLOOR && kind[n] != SOLID && kind[n] != TALL && kind[n] != STAIR) {
+                    continue;
+                }
+                match |= style[n] == style[c];
+                if (first < 0) {
+                    first = style[n];
+                }
+            }
+            if (!match && first >= 0) {
+                style[c] = (byte) first;
+            }
+        }
+    }
+
     private void coins() {
         List<Integer> l = new ArrayList<>();
         for (int c = 0; c < kind.length; c++) {
@@ -870,8 +911,14 @@ final class MysteryMap {
         int steps = Math.max(1, (int) Math.ceil(len / 0.15F));
         boolean hit = false;
         for (int s = 0; s < steps; s++) {
-            hit |= step(b, dx / steps, 0);
-            hit |= step(b, 0, dz / steps);
+            boolean hx = step(b, dx / steps, 0);
+            boolean hz = step(b, 0, dz / steps);
+            if (hx && hz && dx != 0 && dz != 0) {
+                // упёрлись в «клин» (угол стены и ствол дерева): по осям не выйти, а наискосок можно
+                hx = step(b, dx / steps, dz / steps);
+                hz = hx;
+            }
+            hit |= hx || hz;
         }
         return hit;
     }

@@ -10,6 +10,8 @@ import java.util.BitSet;
 final class MysteryVis {
     /** Для клетки зрителя: номера кусков (уровень * TW * TD + кусок); null — клетка внутри стены (рисовать всё). */
     final int[][] tiles;
+    /** Из клетки видно улицу (через дверь, окно, проём): тогда нужен и весь внешний вид — море, крыши, маяк. */
+    final java.util.BitSet seesOut = new java.util.BitSet();
 
     MysteryVis(MysteryMap map, MysteryArt art) {
         int n = MysteryMap.LV * MysteryMap.W * MysteryMap.D;
@@ -45,6 +47,7 @@ final class MysteryVis {
         }
         float[][] pts = {{0.5F, 0.5F}, {0.12F, 0.12F}, {0.88F, 0.12F}, {0.12F, 0.88F}, {0.88F, 0.88F}};
         BitSet seen = new BitSet(n);
+        BitSet extra = new BitSet();
         // куски, где есть геометрия улицы (якорь — клетка под открытым небом)
         boolean[] outTile = new boolean[nt];
         for (int t = 0; t < nt; t++) {
@@ -82,12 +85,30 @@ final class MysteryVis {
                     cast(map, l, x + pt[0], z + pt[1], cs[r], sn[r], 36, seen, 1);
                 }
             }
+            // в проём лестницы видно нижний этаж под ним целиком (марш, стены рядом, торцы перекрытия)
+            for (int v = seen.nextSetBit(0); v >= 0; v = seen.nextSetBit(v + 1)) {
+                int vl = MysteryMap.lvlOf(v);
+                if (vl > 0 && map.kind[v] == MysteryMap.VOID && map.stairId[v] >= 0) {
+                    int vx = MysteryMap.xOf(v);
+                    int vz = MysteryMap.zOf(v);
+                    for (int dz = -1; dz <= 1; dz++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            if (MysteryMap.inside(vx + dx, vz + dz)) {
+                                extra.set(MysteryMap.idx(vl - 1, vx + dx, vz + dz));
+                            }
+                        }
+                    }
+                }
+            }
+            seen.or(extra);
+            extra.clear();
             // видно улицу (остров): там открыто всё вокруг — рисуем всё в пределах дальности
             boolean outside = false;
             for (int v = seen.nextSetBit(0); v >= 0 && !outside; v = seen.nextSetBit(v + 1)) {
                 outside = map.outdoor[v] && pass(map, v) && map.id != 0;
             }
             if (outside) {
+                seesOut.set(c);
                 // с улицы видно всё, что снаружи (фасады, земля, море, утёс), плюс то, что лучи нашли через двери и проёмы;
                 // пещера и дальние комнаты без окон наружу — нет
                 tileSet.clear();

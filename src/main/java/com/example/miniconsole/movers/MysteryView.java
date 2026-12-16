@@ -368,7 +368,8 @@ final class MysteryView {
         boolean inside = MysteryMap.inside(xi, zi);
         int eyeL = Math.max(0, Math.min(MysteryMap.LV - 1, (int) Math.floor(ey / MysteryMap.H) + 1));
         if (map.id != 0) {
-            outdoors = !inside || map.outdoor[MysteryMap.idx(eyeL, xi, zi)] || ey > 3 * MysteryMap.H;
+            int ec = inside ? MysteryMap.idx(eyeL, xi, zi) : -1;
+            outdoors = !inside || map.outdoor[ec] || ey > 3 * MysteryMap.H || map.vis != null && map.vis.seesOut.get(ec);
         } else {
             outdoors = !inside || map.outdoor[MysteryMap.idx(1, xi, zi)] && eyeL == 1 || ey > 2 * MysteryMap.H || my.spirit && !roomy(map, eyeL, xi, zi);
         }
